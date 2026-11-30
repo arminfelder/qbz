@@ -7854,3 +7854,9 @@ msgstr "Analyser ma musique"
 
 msgid "Measure tempo, loudness and key of your local tracks and of Qobuz tracks already in the playback cache, slowly in the background. Paused while hi-res audio plays. Results stay on this device. %1 tracks analysed."
 msgstr "Mesure le tempo, le volume et la tonalité de vos titres locaux et des titres Qobuz déjà présents dans le cache de lecture, lentement en arrière-plan. En pause pendant la lecture haute résolution. Les résultats restent sur cet appareil. %1 titres analysés."
+
+msgid "Smooth transitions"
+msgstr "Transitions douces"
+
+msgid "Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place."
+msgstr "Ordonne les mix pour que le tempo, le volume et la tonalité s'enchaînent d'un titre à l'autre. Utilise l'analyse audio ; les titres pas encore analysés gardent leur place."

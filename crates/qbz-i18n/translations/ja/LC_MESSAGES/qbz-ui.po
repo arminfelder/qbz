@@ -7837,3 +7837,9 @@ msgstr "自分の音楽を解析"
 
 msgid "Measure tempo, loudness and key of your local tracks and of Qobuz tracks already in the playback cache, slowly in the background. Paused while hi-res audio plays. Results stay on this device. %1 tracks analysed."
 msgstr "ローカルの曲と、再生キャッシュにあるQobuzの曲のテンポ、ラウドネス、キーをバックグラウンドでゆっくり測定します。ハイレゾ再生中は一時停止します。結果はこのデバイスにのみ保存されます。解析済み: %1曲。"
+
+msgid "Smooth transitions"
+msgstr "スムーズなつなぎ"
+
+msgid "Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place."
+msgstr "テンポ、ラウドネス、キーが曲から曲へ自然につながるようにミックスを並べます。オーディオ解析を使用し、未解析の曲は位置を保ちます。"

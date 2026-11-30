@@ -69,6 +69,24 @@ pub fn analysed_count() -> u64 {
         .unwrap_or(0)
 }
 
+/// Reorder a mix for smoother transitions with the current user's
+/// features. The input order when no user is bound or the store fails.
+pub async fn smooth_tracks(tracks: Vec<qbz_models::Track>) -> Vec<qbz_models::Track> {
+    let Some(dir) = USER_DIR.lock().ok().and_then(|d| d.clone()) else {
+        return tracks;
+    };
+    let fallback = tracks.clone();
+    tokio::task::spawn_blocking(move || match AudioFeatureStore::open_at(&dir) {
+        Ok(store) => qbz_app::audio_analysis::smooth_tracks(tracks, &store),
+        Err(e) => {
+            log::warn!("[qbz-qt] mix order skipped: {e}");
+            tracks
+        }
+    })
+    .await
+    .unwrap_or(fallback)
+}
+
 struct PlaybackGate;
 
 impl WorkerGate for PlaybackGate {

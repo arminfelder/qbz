@@ -64,6 +64,8 @@ pub struct RecoPrefs {
     pub use_listening_sessions: bool,
     /// Background analysis of local and cached tracks (on device only).
     pub analyse_audio: bool,
+    /// Order engine mixes for tempo, loudness and key flow.
+    pub smooth_transitions: bool,
 }
 
 impl Default for RecoPrefs {
@@ -76,6 +78,7 @@ impl Default for RecoPrefs {
             use_qobuz_suggestions: true,
             use_listening_sessions: true,
             analyse_audio: true,
+            smooth_transitions: true,
         }
     }
 }
