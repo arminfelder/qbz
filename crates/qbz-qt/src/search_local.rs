@@ -453,6 +453,11 @@ pub(crate) async fn load_cortinilla_local(
         return Vec::new();
     }
     let exclude_network = crate::offline_fwd::exclude_network_folders_now();
+    // The catalog search folds accents and matches words in any column and
+    // order. It has no network-folder filter, so offline (which excludes
+    // network folders) keeps the per-source search; so do queries the
+    // trigram index cannot answer and a catalog that is still building.
+    let use_catalog = !exclude_network && q.chars().count() >= CATALOG_MIN_QUERY_CHARS;
     // Resolve the files profile on the caller before scheduling work. Remote
     // adapters retain their existing cache/config ownership until the per-host
     // source registry is extracted; the shared merger has no Qt globals.
@@ -495,6 +500,17 @@ pub(crate) async fn load_cortinilla_local(
     }
     let t = std::time::Instant::now();
     let rows = tokio::task::spawn_blocking(move || {
+        if use_catalog {
+            match catalog_search(&q, limit) {
+                Ok(mut rows) => {
+                    crate::local_playback::fill_missing_covers(&mut rows);
+                    return rows;
+                }
+                Err(reason) => {
+                    log::info!("[qbz-qt] local search: catalog unavailable ({reason}), per-source search");
+                }
+            }
+        }
         let result = search.search(&q, limit);
         for failure in result.failures {
             log::warn!(
@@ -515,6 +531,27 @@ pub(crate) async fn load_cortinilla_local(
         t.elapsed()
     );
     rows
+}
+
+/// The catalog's trigram index needs at least three characters.
+const CATALOG_MIN_QUERY_CHARS: usize = 3;
+
+/// Local tracks of every enabled source from the catalog, resolved to
+/// playable rows. Blocking (SQLite). `Err` when the catalog cannot answer.
+fn catalog_search(query: &str, limit: u64) -> Result<Vec<qbz_library::LocalTrack>, &'static str> {
+    let (catalog, _) = crate::local_tracks_model_qt::open_active()?;
+    let sources = crate::local_tracks_model_qt::enabled_sources(&catalog)?;
+    if sources.is_empty() {
+        return Ok(Vec::new());
+    }
+    let descriptor = qbz_local_catalog::QueryDescriptor::tracks()
+        .with_search(query)
+        .with_sources(sources);
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX).max(1);
+    let page = catalog
+        .query_tracks(&descriptor, None, limit)
+        .map_err(|_| "catalog-query")?;
+    Ok(crate::local_tracks_model_qt::resolve_records_blocking(&page.rows))
 }
 
 #[cfg(test)]

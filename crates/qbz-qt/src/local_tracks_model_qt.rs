@@ -613,7 +613,7 @@ fn selected_records_blocking(
     Ok(selected)
 }
 
-fn resolve_records_blocking(records: &[TrackRecord]) -> Vec<LocalTrack> {
+pub(crate) fn resolve_records_blocking(records: &[TrackRecord]) -> Vec<LocalTrack> {
     let local_ids = records
         .iter()
         .filter_map(|record| record.local_track_id)
@@ -1196,7 +1196,7 @@ fn finish_anchors(
     }
 }
 
-fn open_active() -> Result<(qbz_local_catalog::Catalog, u64), &'static str> {
+pub(crate) fn open_active() -> Result<(qbz_local_catalog::Catalog, u64), &'static str> {
     let locations = crate::local_catalog_qt::locations().ok_or("missing-data-directory")?;
     match BootstrapLayout::new(locations.catalog_dir).open_active() {
         ActiveCatalog::Ready { catalog, manifest } => Ok((catalog, manifest.active_generation)),
@@ -1204,7 +1204,7 @@ fn open_active() -> Result<(qbz_local_catalog::Catalog, u64), &'static str> {
     }
 }
 
-fn enabled_sources(catalog: &qbz_local_catalog::Catalog) -> Result<Vec<SourceKey>, &'static str> {
+pub(crate) fn enabled_sources(catalog: &qbz_local_catalog::Catalog) -> Result<Vec<SourceKey>, &'static str> {
     let stats = catalog.stats().map_err(|_| "source-counts")?;
     let plex = crate::local_plex::is_configured();
     let remote = crate::media_servers_qt::configured_words();
