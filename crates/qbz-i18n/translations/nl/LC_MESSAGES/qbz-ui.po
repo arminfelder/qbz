@@ -7850,3 +7850,24 @@ msgstr "Vloeiende overgangen"
 
 msgid "Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place."
 msgstr "Ordent mixen zodat tempo, luidheid en toonsoort vloeiend van nummer naar nummer gaan. Gebruikt de audioanalyse; nog niet geanalyseerde nummers houden hun plaats."
+
+msgid "LEARNING"
+msgstr "LEREN"
+
+msgid "Learn from what I play"
+msgstr "Leren van wat ik afspeel"
+
+msgid "Remember which mix tracks you play or skip, and rank future mixes by it. Off: mixes use fixed weights and nothing is recorded."
+msgstr "Onthoudt welke mixnummers je afspeelt of overslaat en rangschikt toekomstige mixen daarop. Uit: mixen gebruiken vaste gewichten en er wordt niets vastgelegd."
+
+msgid "Reset what QBZ learned"
+msgstr "Wat QBZ geleerd heeft resetten"
+
+msgid "Forget which mix tracks you played or skipped. Mixes start again from fixed weights. Your listening history is not affected."
+msgstr "Vergeet welke mixnummers je hebt afgespeeld of overgeslagen. Mixen beginnen opnieuw met vaste gewichten. Je luistergeschiedenis blijft behouden."
+
+msgid "Learned preferences reset."
+msgstr "Geleerde voorkeuren gereset."
+
+msgid "Couldn't reset learned preferences."
+msgstr "Geleerde voorkeuren konden niet worden gereset."

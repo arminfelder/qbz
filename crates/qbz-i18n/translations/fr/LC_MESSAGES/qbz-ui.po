@@ -7860,3 +7860,24 @@ msgstr "Transitions douces"
 
 msgid "Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place."
 msgstr "Ordonne les mix pour que le tempo, le volume et la tonalité s'enchaînent d'un titre à l'autre. Utilise l'analyse audio ; les titres pas encore analysés gardent leur place."
+
+msgid "LEARNING"
+msgstr "APPRENTISSAGE"
+
+msgid "Learn from what I play"
+msgstr "Apprendre de mes écoutes"
+
+msgid "Remember which mix tracks you play or skip, and rank future mixes by it. Off: mixes use fixed weights and nothing is recorded."
+msgstr "Retient les titres de mix que vous écoutez ou passez et classe les mix suivants en conséquence. Désactivé : les mix utilisent des poids fixes et rien n'est enregistré."
+
+msgid "Reset what QBZ learned"
+msgstr "Réinitialiser ce que QBZ a appris"
+
+msgid "Forget which mix tracks you played or skipped. Mixes start again from fixed weights. Your listening history is not affected."
+msgstr "Oublie les titres de mix que vous avez écoutés ou passés. Les mix repartent de poids fixes. Votre historique d'écoute n'est pas modifié."
+
+msgid "Learned preferences reset."
+msgstr "Préférences apprises réinitialisées."
+
+msgid "Couldn't reset learned preferences."
+msgstr "Impossible de réinitialiser les préférences apprises."

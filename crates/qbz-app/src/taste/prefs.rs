@@ -66,6 +66,9 @@ pub struct RecoPrefs {
     pub analyse_audio: bool,
     /// Order engine mixes for tempo, loudness and key flow.
     pub smooth_transitions: bool,
+    /// Record what mixes showed and learn the ranking from plays and skips.
+    /// Off: fixed weights only, and nothing is recorded.
+    pub learn_from_listening: bool,
 }
 
 impl Default for RecoPrefs {
@@ -79,6 +82,7 @@ impl Default for RecoPrefs {
             use_listening_sessions: true,
             analyse_audio: true,
             smooth_transitions: true,
+            learn_from_listening: true,
         }
     }
 }

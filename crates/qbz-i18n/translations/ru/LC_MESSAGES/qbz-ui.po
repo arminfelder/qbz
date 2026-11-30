@@ -7881,3 +7881,24 @@ msgstr "Плавные переходы"
 
 msgid "Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place."
 msgstr "Упорядочивает миксы так, чтобы темп, громкость и тональность плавно переходили от трека к треку. Использует анализ аудио; ещё не проанализированные треки остаются на своих местах."
+
+msgid "LEARNING"
+msgstr "ОБУЧЕНИЕ"
+
+msgid "Learn from what I play"
+msgstr "Учиться на том, что я слушаю"
+
+msgid "Remember which mix tracks you play or skip, and rank future mixes by it. Off: mixes use fixed weights and nothing is recorded."
+msgstr "Запоминает, какие треки из миксов вы слушаете или пропускаете, и упорядочивает будущие миксы с учётом этого. Выкл.: миксы используют фиксированные веса, ничего не записывается."
+
+msgid "Reset what QBZ learned"
+msgstr "Сбросить то, чему научился QBZ"
+
+msgid "Forget which mix tracks you played or skipped. Mixes start again from fixed weights. Your listening history is not affected."
+msgstr "Забывает, какие треки из миксов вы слушали или пропускали. Миксы снова используют фиксированные веса. История прослушивания не затрагивается."
+
+msgid "Learned preferences reset."
+msgstr "Изученные предпочтения сброшены."
+
+msgid "Couldn't reset learned preferences."
+msgstr "Не удалось сбросить изученные предпочтения."

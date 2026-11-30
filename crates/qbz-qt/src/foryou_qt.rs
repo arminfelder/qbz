@@ -995,7 +995,9 @@ where
         Vec::new()
     };
     let listens = crate::listen_log_qt::rows_since(now - MIX_HISTORY_SECS).await;
-    let user_dir = crate::sidebar_qt::user_dir();
+    let prefs = crate::reco_prefs_qt::load();
+    // Learning off: no learned ranking and nothing recorded.
+    let user_dir = crate::sidebar_qt::user_dir().filter(|_| prefs.learn_from_listening);
     let ranker = {
         let (dir, listens) = (user_dir.clone(), listens.clone());
         tokio::task::spawn_blocking(move || {
@@ -1014,7 +1016,6 @@ where
     let qobuz = CoreQobuz {
         runtime: Arc::clone(runtime),
     };
-    let prefs = crate::reco_prefs_qt::load();
     let result = qbz_app::taste::dailyq::build_mix(&qobuz, inputs, &prefs, kind, ranker).await;
     if let Some(dir) = user_dir {
         let mix_kind = match kind {

@@ -669,6 +669,26 @@ pub async fn handle_action(_runtime: &Arc<AppRuntime<LoggingAdapter>>, action: &
                 crate::toast_qt::error(qbz_i18n::t("Couldn't clear listening history."));
             }
         },
+        // "Reset what QBZ learned" (confirmed in QML first): deletes the
+        // mix impressions, so the learned ranking starts from zero.
+        "reco-reset-learning" => {
+            let Some(dir) = crate::sidebar_qt::user_dir() else {
+                return;
+            };
+            let cleared = tokio::task::spawn_blocking(move || {
+                qbz_app::taste::impressions::clear_for_user(&dir)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+            match cleared {
+                Ok(()) => crate::toast_qt::success(qbz_i18n::t("Learned preferences reset.")),
+                Err(e) => {
+                    log::warn!("[qbz-qt] reset learned preferences failed: {e}");
+                    crate::toast_qt::error(qbz_i18n::t("Couldn't reset learned preferences."));
+                }
+            }
+        }
         // Last.fm two-step browser auth (scrobble.rs `lastfm_connect`):
         // request token -> authorize URL in the browser -> Finish exchanges
         // it for a session.

@@ -7862,3 +7862,24 @@ msgstr "Sanfte Übergänge"
 
 msgid "Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place."
 msgstr "Ordnet Mixe so, dass Tempo, Lautheit und Tonart von einem Titel zum nächsten fließen. Nutzt die Audioanalyse; noch nicht analysierte Titel behalten ihren Platz."
+
+msgid "LEARNING"
+msgstr "LERNEN"
+
+msgid "Learn from what I play"
+msgstr "Aus meinem Hören lernen"
+
+msgid "Remember which mix tracks you play or skip, and rank future mixes by it. Off: mixes use fixed weights and nothing is recorded."
+msgstr "Merkt sich, welche Mix-Titel du spielst oder überspringst, und ordnet künftige Mixe danach. Aus: Mixe nutzen feste Gewichte und nichts wird aufgezeichnet."
+
+msgid "Reset what QBZ learned"
+msgstr "Gelerntes zurücksetzen"
+
+msgid "Forget which mix tracks you played or skipped. Mixes start again from fixed weights. Your listening history is not affected."
+msgstr "Vergisst, welche Mix-Titel du gespielt oder übersprungen hast. Mixe beginnen wieder mit festen Gewichten. Dein Hörverlauf bleibt erhalten."
+
+msgid "Learned preferences reset."
+msgstr "Gelernte Vorlieben zurückgesetzt."
+
+msgid "Couldn't reset learned preferences."
+msgstr "Gelernte Vorlieben konnten nicht zurückgesetzt werden."
