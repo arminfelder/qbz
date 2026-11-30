@@ -959,7 +959,7 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str, versio
         if !is_current_cort_version(version) {
             return;
         }
-        submit(runtime, &q, None).await;
+        submit(runtime, &q, None, begin_page()).await;
         return;
     }
     if !is_current_cort_version(version) {
@@ -1588,7 +1588,7 @@ fn open_local_cort_row_in_playlist_picker(row_id: &str) {
 
 /// "View more" on a section: full search page on the matching tab
 /// (album -> 1, track -> 2, artist -> 3, playlist -> 4).
-pub async fn view_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, kind: &str) {
+pub async fn view_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, kind: &str, version: u64) {
     // The three LOCAL sections leave the search surface entirely: their
     // "View more" opens the matching Local Library tab, because the Qobuz
     // results page has no on-device content to show and landing there would
@@ -1620,15 +1620,15 @@ pub async fn view_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, kind: &str) {
     // LAST_CORT lags whatever the user has actually typed.
     let q = crate::search_bridge::cortinilla_query();
     set_cortinilla_open(false);
-    submit(runtime, &q, Some(tab)).await;
+    submit(runtime, &q, Some(tab), version).await;
 }
 
 /// The Enter affordance with no keyboard selection: full search, All tab.
-pub async fn search_all_action(runtime: &Arc<AppRuntime<LoggingAdapter>>) {
+pub async fn search_all_action(runtime: &Arc<AppRuntime<LoggingAdapter>>, version: u64) {
     // See `view_more`: the live query, never LAST_CORT's.
     let q = crate::search_bridge::cortinilla_query();
     set_cortinilla_open(false);
-    submit(runtime, &q, Some(0)).await;
+    submit(runtime, &q, Some(0), version).await;
 }
 
 // ---------------------------------------------------------------------------
@@ -1682,6 +1682,23 @@ fn next_imm_version() -> u64 {
 }
 fn is_current_imm_version(v: u64) -> bool {
     IMM_VERSION.load(Ordering::SeqCst) == v
+}
+
+/// The snapshot that arrows and activation act on. Written only on the Qt
+/// GUI thread, in the closure that publishes the payload, and only while
+/// `version` is current (the desktop `set_snapshots` rule).
+fn set_imm_snapshot(version: u64, data: CortinillaData) -> bool {
+    if !is_current_imm_version(version) {
+        return false;
+    }
+    *LAST_IMM.lock().unwrap_or_else(|e| e.into_inner()) = Some(data);
+    true
+}
+
+/// Poison-tolerant read: these run on the Qt GUI thread, where a panic must
+/// never unwind into Qt.
+fn imm_snapshot() -> Option<CortinillaData> {
+    LAST_IMM.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// search.rs `map_search_all_to_immersive` (:617-706): sections **Artists,
@@ -1919,10 +1936,10 @@ async fn imm_load(
         }
     }
     let missing = attach_urls(urls);
-    *LAST_IMM.lock().unwrap() = Some(data.clone());
+    let published = data.clone();
     crate::immersive_bridge::ui(move |mut b| {
-        if is_current_imm_version(version) {
-            let json = serde_json::to_string(&data).unwrap_or_else(|_| "{}".into());
+        let json = serde_json::to_string(&published).unwrap_or_else(|_| "{}".into());
+        if set_imm_snapshot(version, published) {
             b.as_mut().set_imm_search_json(QString::from(json.as_str()));
             b.as_mut().set_imm_search_loading(false);
         }
@@ -1933,22 +1950,20 @@ async fn imm_load(
             if !is_current_imm_version(version) {
                 return;
             }
-            let mut snap = LAST_IMM.lock().unwrap().clone();
-            if let Some(data) = &mut snap {
-                let mut urls: Vec<(String, &mut String)> = Vec::new();
-                for section in &mut data.sections {
-                    for row in &mut section.rows {
-                        urls.push((row.art_url.clone(), &mut row.art_path));
-                    }
+            let mut data = data;
+            let mut urls: Vec<(String, &mut String)> = Vec::new();
+            for section in &mut data.sections {
+                for row in &mut section.rows {
+                    urls.push((row.art_url.clone(), &mut row.art_path));
                 }
-                let _ = attach_urls(urls);
-                let data = data.clone();
-                *LAST_IMM.lock().unwrap() = Some(data.clone());
-                crate::immersive_bridge::ui(move |mut b| {
-                    let json = serde_json::to_string(&data).unwrap_or_else(|_| "{}".into());
-                    b.as_mut().set_imm_search_json(QString::from(json.as_str()));
-                });
             }
+            let _ = attach_urls(urls);
+            crate::immersive_bridge::ui(move |mut b| {
+                let json = serde_json::to_string(&data).unwrap_or_else(|_| "{}".into());
+                if set_imm_snapshot(version, data) {
+                    b.as_mut().set_imm_search_json(QString::from(json.as_str()));
+                }
+            });
         });
     }
 }
@@ -1959,7 +1974,7 @@ async fn imm_load(
 /// wrap.
 pub fn imm_move_selection(delta: i32) {
     let current = IMM_SEL.load(Ordering::SeqCst);
-    let snap = LAST_IMM.lock().unwrap().clone();
+    let snap = imm_snapshot();
     let Some(data) = snap else { return };
     let order: Vec<i32> = data
         .sections
@@ -2085,7 +2100,7 @@ fn imm_dispatch(source: &str, kind: &str, action: &str) -> ImmDispatch {
 /// field (the user STAYS in immersive — no navigation), then dispatch to
 /// playback per the FRESH pref.
 pub fn imm_row_activated(flat_index: i32) {
-    let snap = LAST_IMM.lock().unwrap().clone();
+    let snap = imm_snapshot();
     let Some(data) = snap else { return };
     let row = data
         .sections
@@ -2244,6 +2259,13 @@ static PAGE_VERSION: AtomicU64 = AtomicU64::new(0);
 
 fn next_page_version() -> u64 {
     PAGE_VERSION.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Start a results-page request: its version, taken by the dispatcher
+/// before the task is spawned, so requests are ordered as the user made
+/// them (the `begin_live` rule).
+pub fn begin_page() -> u64 {
+    next_page_version()
 }
 fn is_current_page_version(v: u64) -> bool {
     PAGE_VERSION.load(Ordering::SeqCst) == v
@@ -2409,14 +2431,19 @@ fn search_type_for_filter(index: i32) -> Option<String> {
 /// combined search. `tab` is always All on plain submit; View-more picks
 /// the section's tab (the Slint lands on the tab, the QML clears the header
 /// input itself).
-pub async fn submit(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str, tab: Option<i32>) {
-    submit_page(runtime, query, tab, true).await;
+pub async fn submit(
+    runtime: &Arc<AppRuntime<LoggingAdapter>>,
+    query: &str,
+    tab: Option<i32>,
+    version: u64,
+) {
+    submit_page(runtime, query, tab, true, version).await;
 }
 
 /// Rehydrate the query of a Kiosk history entry without navigating again.
 pub async fn restore_kiosk_page(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str, tab: i32) {
     if crate::kiosk_profile_qt::active() && crate::nav_qt::current_view() == "search" {
-        submit_page(runtime, query, Some(tab), false).await;
+        submit_page(runtime, query, Some(tab), false, begin_page()).await;
     }
 }
 
@@ -2425,17 +2452,17 @@ async fn submit_page(
     query: &str,
     tab: Option<i32>,
     navigate: bool,
+    version: u64,
 ) {
     let q = query.trim().to_string();
     if q.chars().count() < 2 {
         return;
     }
-    let version = next_page_version();
     if navigate {
         crate::navigate_to("search");
     }
     {
-        let mut guard = PAGE.lock().unwrap();
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         if !is_current_page_version(version) {
             return;
         }
@@ -2574,7 +2601,7 @@ async fn submit_page(
     };
 
     let doc = {
-        let mut guard = PAGE.lock().unwrap();
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         if !is_current_page_version(version) {
             return;
         }
@@ -2617,7 +2644,7 @@ async fn submit_page(
                 return;
             }
             let doc = {
-                let mut guard = PAGE.lock().unwrap();
+                let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if !is_current_page_version(version) {
                     return;
                 }
@@ -2771,7 +2798,7 @@ pub fn local_page_more(revision: &str, kind: &str) {
 
 /// Tab strip: pure view state (search_all already loaded everything).
 pub fn tab_changed(tab: i32) {
-    let mut guard = PAGE.lock().unwrap();
+    let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(page) = guard.as_mut() {
         page.doc.tab = tab;
         crate::page_restore_qt::note_args(
@@ -2805,7 +2832,7 @@ async fn refresh_loaded_page_art(version: u64, mut missing: Vec<String>) {
         return;
     }
     let doc = {
-        let mut guard = PAGE.lock().unwrap();
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(page) = guard.as_mut() else { return };
         if !is_current_page_version(version) {
             return;
@@ -2841,9 +2868,9 @@ async fn refresh_loaded_page_art(version: u64, mut missing: Vec<String>) {
 }
 
 /// Load more rows for the active per-type tab (offset = rows already loaded).
-pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32) {
+pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, version: u64) {
     let (query, filter, offset) = {
-        let guard = PAGE.lock().unwrap();
+        let guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(page) = guard.as_ref() else { return };
         let offset = match tab {
             1 => page.doc.albums.len(),
@@ -2855,7 +2882,6 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32) {
         (page.doc.query.clone(), page.doc.filter_index, offset as u32)
     };
     let search_type = search_type_for_filter(filter);
-    let version = next_page_version();
     // Page-2+ is NOT filtered by the API: `search_albums`/`search_tracks`/
     // `search_artists` take no snapshot, so the drop happens here, exactly as
     // the reference does it (`search.rs:1616-1666`). `offset` stays the VISIBLE
@@ -2882,7 +2908,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32) {
                         .collect(),
                 );
                 let total = page.total as i32;
-                let mut guard = PAGE.lock().unwrap();
+                let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
                         p.doc.albums.extend(rows);
@@ -2918,7 +2944,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32) {
                         .collect(),
                 );
                 let total = page.total as i32;
-                let mut guard = PAGE.lock().unwrap();
+                let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
                         p.doc.tracks.extend(rows);
@@ -2956,7 +2982,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32) {
                         .collect(),
                 );
                 let total = page.total as i32;
-                let mut guard = PAGE.lock().unwrap();
+                let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
                         p.doc.artists.extend(rows);
@@ -2987,7 +3013,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32) {
                         .collect(),
                 );
                 let total = page.total as i32;
-                let mut guard = PAGE.lock().unwrap();
+                let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
                         p.doc.playlists.extend(rows);
@@ -3011,9 +3037,9 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32) {
 
 /// searchType filter radios: re-query the three filterable categories and
 /// REPLACE their lists (the filter takes effect on every tab).
-pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i32) {
+pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i32, version: u64) {
     let query = {
-        let mut guard = PAGE.lock().unwrap();
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(page) = guard.as_mut() else { return };
         page.doc.filter_index = index;
         let doc = page.doc.clone();
@@ -3024,7 +3050,6 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
         return;
     }
     let search_type = search_type_for_filter(index);
-    let version = next_page_version();
     // The reference implements the filter radios by calling `load_more(.., 0)`
     // per category and `replace_category` (`main.rs:9843-9856`), so these three
     // re-queries carry the SAME post-filter as `load_more` above.
@@ -3048,7 +3073,7 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
                 .collect(),
         );
         let total = page.total as i32;
-        let mut guard = PAGE.lock().unwrap();
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = guard.as_mut() {
             if is_current_page_version(version) {
                 p.doc.albums = rows;
@@ -3077,7 +3102,7 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
                 .collect(),
         );
         let total = page.total as i32;
-        let mut guard = PAGE.lock().unwrap();
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = guard.as_mut() {
             if is_current_page_version(version) {
                 p.doc.tracks = rows;
@@ -3106,7 +3131,7 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
                 .collect(),
         );
         let total = page.total as i32;
-        let mut guard = PAGE.lock().unwrap();
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(p) = guard.as_mut() {
             if is_current_page_version(version) {
                 p.doc.artists = rows.clone();
@@ -3130,6 +3155,15 @@ mod tests {
             top: None,
             sections: Vec::new(),
         }
+    }
+
+    #[test]
+    fn only_the_current_immersive_version_writes_its_snapshot() {
+        let older = next_imm_version();
+        let newer = next_imm_version();
+        assert!(set_imm_snapshot(newer, payload("newer")));
+        assert!(!set_imm_snapshot(older, payload("older")));
+        assert_eq!(imm_snapshot().map(|d| d.query).as_deref(), Some("newer"));
     }
 
     /// One test: the version counter and the snapshots are process-global.

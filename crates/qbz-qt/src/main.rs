@@ -2986,28 +2986,33 @@ pub(crate) fn search_submit(query: String) {
     // and its Err arm already preserves the query and renders the page's own
     // empty state. Returning left the PREVIOUS page on screen, so pressing
     // Enter offline looked like the app had ignored the keystroke.
+    let version = search_qt::begin_page();
     let runtime = app();
-    spawn(async move { search_qt::submit(&runtime, &query, None).await });
+    spawn(async move { search_qt::submit(&runtime, &query, None, version).await });
 }
 
 pub(crate) fn cortinilla_view_more(kind: String) {
+    let version = search_qt::begin_page();
     let runtime = app();
-    spawn(async move { search_qt::view_more(&runtime, &kind).await });
+    spawn(async move { search_qt::view_more(&runtime, &kind, version).await });
 }
 
 pub(crate) fn cortinilla_search_all() {
+    let version = search_qt::begin_page();
     let runtime = app();
-    spawn(async move { search_qt::search_all_action(&runtime).await });
+    spawn(async move { search_qt::search_all_action(&runtime, version).await });
 }
 
 pub(crate) fn search_load_more(tab: i32) {
+    let version = search_qt::begin_page();
     let runtime = app();
-    spawn(async move { search_qt::load_more(&runtime, tab).await });
+    spawn(async move { search_qt::load_more(&runtime, tab, version).await });
 }
 
 pub(crate) fn search_filter_changed(index: i32) {
+    let version = search_qt::begin_page();
     let runtime = app();
-    spawn(async move { search_qt::filter_changed(&runtime, index).await });
+    spawn(async move { search_qt::filter_changed(&runtime, index, version).await });
 }
 
 // ============================ Settings (phase 10) =========================
