@@ -2644,40 +2644,7 @@ pub fn normalize_sort_key(value: &str) -> String {
         .to_lowercase()
 }
 
-/// Stable artist key: lowercased, common Latin diacritics folded, and runs of
-/// punctuation collapsed while preserving non-Latin alphanumerics.
-pub fn normalize_artist_key(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut pending_space = false;
-    for character in value.to_lowercase().chars() {
-        let folded = fold_diacritic(character);
-        if folded.is_alphanumeric() {
-            if pending_space && !out.is_empty() {
-                out.push(' ');
-            }
-            out.push(folded);
-            pending_space = false;
-        } else {
-            pending_space = true;
-        }
-    }
-    out
-}
-
-fn fold_diacritic(character: char) -> char {
-    match character {
-        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' => 'a',
-        'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ė' => 'e',
-        'í' | 'ì' | 'î' | 'ï' | 'ī' => 'i',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ō' | 'ø' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' | 'ū' => 'u',
-        'ñ' => 'n',
-        'ç' => 'c',
-        'ý' | 'ÿ' => 'y',
-        'ß' => 's',
-        _ => character,
-    }
-}
+pub use qbz_text_utils::artist_key::normalize_artist_key;
 
 pub(crate) fn descriptor_key(descriptor: &QueryDescriptor) -> String {
     let mut key = String::new();
