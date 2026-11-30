@@ -35,18 +35,70 @@ pub struct ListenRow {
     pub source: String,
     pub source_item_id: String,
     pub track_id: Option<i64>,
+    pub album_id: Option<String>,
+    pub artist_id: Option<String>,
     pub isrc: Option<String>,
     pub recording_mbid: Option<String>,
     pub title: String,
     pub artist: String,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub artwork_key: Option<String>,
     pub duration_ms: u64,
     pub started_at: i64,
     pub ended_at: Option<i64>,
     pub played_ms: u64,
     pub end_position_ms: Option<u64>,
+    /// `None` while the row is still open (the track is playing).
     pub end_reason: Option<EndReason>,
     pub context_kind: String,
     pub context_id: String,
+    pub bit_depth: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub output_backend: Option<String>,
+}
+
+/// Column order must match [`row_from_sql`].
+const ROW_COLUMNS: &str = "id, app_session_id, origin_id, source, source_item_id, track_id,
+     album_id, artist_id, isrc, recording_mbid, title, artist, album, album_artist,
+     artwork_key, duration_ms, started_at, ended_at, played_ms, end_position_ms,
+     end_reason, context_kind, context_id, bit_depth, sample_rate, output_backend";
+
+/// Upper bound for one [`ListenStore::events_since`] read.
+pub const MAX_EVENTS_PER_READ: u32 = 50_000;
+
+fn row_from_sql(row: &rusqlite::Row<'_>) -> rusqlite::Result<ListenRow> {
+    Ok(ListenRow {
+        id: row.get(0)?,
+        app_session_id: row.get(1)?,
+        origin_id: row.get(2)?,
+        source: row.get(3)?,
+        source_item_id: row.get(4)?,
+        track_id: row.get(5)?,
+        album_id: row.get(6)?,
+        artist_id: row.get(7)?,
+        isrc: row.get(8)?,
+        recording_mbid: row.get(9)?,
+        title: row.get(10)?,
+        artist: row.get(11)?,
+        album: row.get(12)?,
+        album_artist: row.get(13)?,
+        artwork_key: row.get(14)?,
+        duration_ms: row.get::<_, i64>(15)? as u64,
+        started_at: row.get(16)?,
+        ended_at: row.get(17)?,
+        played_ms: row.get::<_, i64>(18)? as u64,
+        end_position_ms: row.get::<_, Option<i64>>(19)?.map(|v| v as u64),
+        end_reason: row
+            .get::<_, Option<String>>(20)?
+            .as_deref()
+            .and_then(EndReason::parse),
+        context_kind: row.get(21)?,
+        context_id: row.get(22)?,
+        bit_depth: row.get(23)?,
+        sample_rate: row.get(24)?,
+        output_backend: row.get(25)?,
+    })
 }
 
 impl ListenStore {
@@ -325,42 +377,45 @@ impl ListenStore {
 
     /// Every row in id order (tests + developer inspection; never a rail).
     pub fn rows(&self) -> Result<Vec<ListenRow>, String> {
+        let sql = format!("SELECT {ROW_COLUMNS} FROM listen_events ORDER BY id");
+        self.query_rows(&sql, params![])
+    }
+
+    /// Rows that started at or after `since` (unix seconds), newest first.
+    /// At most `limit` rows, clamped to [`MAX_EVENTS_PER_READ`].
+    /// Open rows are included; readers apply `rules::is_play` / `is_skip`.
+    pub fn events_since(&self, since: i64, limit: u32) -> Result<Vec<ListenRow>, String> {
+        let limit = limit.min(MAX_EVENTS_PER_READ);
+        let sql = format!(
+            "SELECT {ROW_COLUMNS} FROM listen_events
+             WHERE started_at >= ?1
+             ORDER BY started_at DESC, id DESC
+             LIMIT ?2"
+        );
+        self.query_rows(&sql, params![since, limit])
+    }
+
+    /// Id of the newest row, or `None` when the log is empty.
+    /// Ids only grow, so a cache keyed on this value sees every new event.
+    pub fn latest_event_id(&self) -> Result<Option<i64>, String> {
+        self.conn
+            .query_row("SELECT MAX(id) FROM listen_events", [], |row| {
+                row.get::<_, Option<i64>>(0)
+            })
+            .map_err(|e| format!("Failed to read latest listen event id: {e}"))
+    }
+
+    fn query_rows(
+        &self,
+        sql: &str,
+        args: impl rusqlite::Params,
+    ) -> Result<Vec<ListenRow>, String> {
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT id, app_session_id, origin_id, source, source_item_id, track_id,
-                        isrc, recording_mbid, title, artist, duration_ms, started_at,
-                        ended_at, played_ms, end_position_ms, end_reason,
-                        context_kind, context_id
-                 FROM listen_events ORDER BY id",
-            )
+            .prepare(sql)
             .map_err(|e| format!("Failed to prepare listen query: {e}"))?;
         let rows = stmt
-            .query_map([], |row| {
-                Ok(ListenRow {
-                    id: row.get(0)?,
-                    app_session_id: row.get(1)?,
-                    origin_id: row.get(2)?,
-                    source: row.get(3)?,
-                    source_item_id: row.get(4)?,
-                    track_id: row.get(5)?,
-                    isrc: row.get(6)?,
-                    recording_mbid: row.get(7)?,
-                    title: row.get(8)?,
-                    artist: row.get(9)?,
-                    duration_ms: row.get::<_, i64>(10)? as u64,
-                    started_at: row.get(11)?,
-                    ended_at: row.get(12)?,
-                    played_ms: row.get::<_, i64>(13)? as u64,
-                    end_position_ms: row.get::<_, Option<i64>>(14)?.map(|v| v as u64),
-                    end_reason: row
-                        .get::<_, Option<String>>(15)?
-                        .as_deref()
-                        .and_then(EndReason::parse),
-                    context_kind: row.get(16)?,
-                    context_id: row.get(17)?,
-                })
-            })
+            .query_map(args, row_from_sql)
             .map_err(|e| format!("Failed to query listen events: {e}"))?;
         Ok(rows.flatten().collect())
     }
@@ -517,5 +572,101 @@ mod tests {
             after < before,
             "vacuum did not shrink the file ({before} -> {after})"
         );
+    }
+
+    #[test]
+    fn events_since_returns_the_window_newest_first() {
+        let s = ListenStore::open_in_memory().unwrap();
+        for started_at in [100, 200, 300, 400] {
+            s.open_event("sess", "o", &meta(), started_at).unwrap();
+        }
+        let starts: Vec<i64> = s
+            .events_since(200, 100)
+            .unwrap()
+            .iter()
+            .map(|r| r.started_at)
+            .collect();
+        assert_eq!(starts, vec![400, 300, 200]);
+    }
+
+    #[test]
+    fn events_since_respects_the_limit() {
+        let s = ListenStore::open_in_memory().unwrap();
+        for started_at in [100, 200, 300] {
+            s.open_event("sess", "o", &meta(), started_at).unwrap();
+        }
+        let rows = s.events_since(0, 2).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].started_at, 300);
+        assert!(s.events_since(0, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn events_since_breaks_started_at_ties_by_newest_id() {
+        let s = ListenStore::open_in_memory().unwrap();
+        let first = s.open_event("sess", "o", &meta(), 500).unwrap();
+        let second = s.open_event("sess", "o", &meta(), 500).unwrap();
+        let ids: Vec<i64> = s.events_since(0, 10).unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(ids, vec![second, first]);
+    }
+
+    #[test]
+    fn events_since_includes_open_rows() {
+        let s = ListenStore::open_in_memory().unwrap();
+        s.open_event("sess", "o", &meta(), 100).unwrap();
+        let rows = s.events_since(0, 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].end_reason, None);
+    }
+
+    #[test]
+    fn read_rows_carry_every_written_column() {
+        let s = ListenStore::open_in_memory().unwrap();
+        let full = ListenMeta {
+            source: "jellyfin".into(),
+            source_item_id: "item-1".into(),
+            track_id: Some(2_199_023_255_553),
+            album_id: Some("alb-1".into()),
+            artist_id: Some("art-1".into()),
+            isrc: Some("USRC17607839".into()),
+            recording_mbid: Some("mbid-1".into()),
+            title: "Song".into(),
+            artist: "Band".into(),
+            album: Some("LP".into()),
+            album_artist: Some("Various".into()),
+            artwork_key: Some("http://art".into()),
+            duration_ms: 200_000,
+            context_kind: "playlist".into(),
+            context_id: "pl-1".into(),
+            bit_depth: Some(24),
+            sample_rate: Some(96_000),
+            output_backend: Some("alsa".into()),
+        };
+        s.open_event("sess", "o", &full, 100).unwrap();
+        let row = &s.events_since(0, 1).unwrap()[0];
+        assert_eq!(row.source, "jellyfin");
+        assert_eq!(row.source_item_id, "item-1");
+        assert_eq!(row.track_id, Some(2_199_023_255_553));
+        assert_eq!(row.album_id.as_deref(), Some("alb-1"));
+        assert_eq!(row.artist_id.as_deref(), Some("art-1"));
+        assert_eq!(row.recording_mbid.as_deref(), Some("mbid-1"));
+        assert_eq!(row.album.as_deref(), Some("LP"));
+        assert_eq!(row.album_artist.as_deref(), Some("Various"));
+        assert_eq!(row.artwork_key.as_deref(), Some("http://art"));
+        assert_eq!(row.bit_depth, Some(24));
+        assert_eq!(row.sample_rate, Some(96_000));
+        assert_eq!(row.output_backend.as_deref(), Some("alsa"));
+        assert_eq!(row.context_kind, "playlist");
+    }
+
+    #[test]
+    fn latest_event_id_tracks_inserts_and_clear() {
+        let s = ListenStore::open_in_memory().unwrap();
+        assert_eq!(s.latest_event_id().unwrap(), None);
+        s.open_event("sess", "o", &meta(), 1).unwrap();
+        let last = s.open_event("sess", "o", &meta(), 2).unwrap();
+        assert_eq!(s.latest_event_id().unwrap(), Some(last));
+        s.clear().unwrap();
+        assert_eq!(s.latest_event_id().unwrap(), None);
     }
 }
