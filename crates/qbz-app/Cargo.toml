@@ -15,6 +15,7 @@ qbz-credentials = { path = "../qbz-credentials" }
 qbz-offline-cache = { path = "../qbz-offline-cache" }
 qbz-text-utils = { path = "../qbz-text-utils" }
 qbz-reco-engine = { path = "../qbz-reco-engine" }
+qbz-audio-features = { path = "../qbz-audio-features" }
 async-trait = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

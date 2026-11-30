@@ -3949,6 +3949,7 @@ dependencies = [
  "log",
  "md-5",
  "qbz-audio",
+ "qbz-audio-features",
  "qbz-core",
  "qbz-credentials",
  "qbz-models",

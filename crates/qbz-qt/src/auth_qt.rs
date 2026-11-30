@@ -254,6 +254,8 @@ async fn bind_per_user_stores(dir: &std::path::Path, user_id: u64) {
     // login and account switches even when the one-shot boot worker began on
     // the previous/guest profile.
     crate::local_catalog_qt::request_catch_up();
+    // Background audio analysis; restarts on an account switch.
+    crate::audio_analysis_qt::start(dir);
 }
 
 /// Make sure the Qobuz client holds bundle tokens before a sign-in call.
@@ -478,6 +480,7 @@ pub async fn logout<A>(runtime: &Arc<AppRuntime<A>>) -> Result<(), String>
 where
     A: FrontendAdapter + Send + Sync + 'static,
 {
+    crate::audio_analysis_qt::stop();
     crate::local_service_qt::reset();
     crate::media_sync_qt::cancel_all();
     let _ = qbz_credentials::clear_oauth_token();

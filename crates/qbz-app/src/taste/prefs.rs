@@ -62,6 +62,8 @@ pub struct RecoPrefs {
     pub repeat_window: RepeatWindow,
     pub use_qobuz_suggestions: bool,
     pub use_listening_sessions: bool,
+    /// Background analysis of local and cached tracks (on device only).
+    pub analyse_audio: bool,
 }
 
 impl Default for RecoPrefs {
@@ -73,6 +75,7 @@ impl Default for RecoPrefs {
             repeat_window: RepeatWindow::Day,
             use_qobuz_suggestions: true,
             use_listening_sessions: true,
+            analyse_audio: true,
         }
     }
 }
@@ -158,5 +161,6 @@ mod tests {
         let partial: RecoPrefs = serde_json::from_str(r#"{"familiarPercent":10}"#).unwrap();
         assert_eq!(partial.familiar_percent, 10);
         assert_eq!(partial.tracks_per_artist, 2);
+        assert!(partial.analyse_audio, "rows stored before the setting existed default to on");
     }
 }
