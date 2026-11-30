@@ -846,16 +846,15 @@ fn pick_spread(ids: &[u64], n: usize) -> Vec<u64> {
 }
 
 /// The DailyQ / WeeklyQ listened-track seed: recent QOBUZ plays + Qobuz
-/// favourites, deduped, capped at 120. Local / Plex / ephemeral recents carry
-/// non-Qobuz ids and are excluded; a recents-only seed is frequently empty for
-/// local-heavy users, so favourites guarantee a non-empty seed.
+/// favourites, deduped, capped at 120. A recents-only seed is frequently
+/// empty for local-heavy users, so favourites guarantee a non-empty seed.
 async fn mix_listened_seed_ids<A>(runtime: &Arc<AppRuntime<A>>) -> Vec<u64>
 where
     A: FrontendAdapter + Send + Sync + 'static,
 {
     let mut seeds: Vec<u64> = crate::recently_qt::load_tracks()
         .into_iter()
-        .filter(|t| !matches!(t.source.as_str(), "local" | "plex" | "ephemeral"))
+        .filter(|t| qbz_models::source::carries_qobuz_track_id(&t.source))
         .filter_map(|t| t.id.parse::<u64>().ok())
         .collect();
     let mut seen: HashSet<u64> = seeds.iter().copied().collect();

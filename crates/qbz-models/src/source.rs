@@ -72,6 +72,20 @@ impl PlaybackSource {
     }
 }
 
+/// True when a row with this stringly-typed `source` carries a real Qobuz
+/// track id, so the id is safe to send to Qobuz endpoints.
+///
+/// This is an allowlist. Jellyfin, Subsonic and Navidrome ids are numeric
+/// (namespaced at 2^41 and above), so a denylist lets them through as fake
+/// Qobuz ids. The empty string is the historical default for Qobuz rows.
+pub fn carries_qobuz_track_id(source: &str) -> bool {
+    let source = source.trim();
+    source.is_empty()
+        || source.eq_ignore_ascii_case("qobuz")
+        || source.eq_ignore_ascii_case("qobuz_download")
+        || source.eq_ignore_ascii_case("offline")
+}
+
 /// Admission-only origin tag. Unlike PlaybackSource, this has ExternalUnknown
 /// so the Qobuz Connect gate can default unknown/absent to *blocked* not *Qobuz*.
 ///
@@ -304,6 +318,31 @@ mod tests {
             PlaybackSource::Plex,
         ] {
             assert_eq!(PlaybackSource::from_source_str(Some(s.as_source_str())), s);
+        }
+    }
+
+    #[test]
+    fn qobuz_id_allowlist_accepts_qobuz_rows() {
+        for source in ["", "qobuz", "QOBUZ", "qobuz_download", "offline", " qobuz "] {
+            assert!(carries_qobuz_track_id(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn qobuz_id_allowlist_rejects_every_other_source() {
+        for source in [
+            "local",
+            "plex",
+            "jellyfin",
+            "subsonic",
+            "navidrome",
+            "ephemeral",
+            "user",
+            "qobuz_purchase",
+            "mixtape",
+            "something_new",
+        ] {
+            assert!(!carries_qobuz_track_id(source), "{source:?}");
         }
     }
 
