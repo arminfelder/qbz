@@ -40,7 +40,11 @@
 //!
 //! - a user switch or logout — a different library and a different account;
 //! - any mutation of the LOCAL library, because a cached payload embeds local
-//!   rows and their artwork paths.
+//!   rows and their artwork paths;
+//! - a blacklist change (`artist_blacklist`), because payloads are filtered;
+//! - the intelligent-search toggle (`search_qt::set_enabled`), because it
+//!   changes the ranking;
+//! - an online/offline or offline-session change (watched here).
 //!
 //! There is no "library changed" signal on `QbzLocal` to subscribe to, so the
 //! mutating entry points clear it directly. That is an honest bound rather
@@ -82,6 +86,31 @@ pub fn init() {
     if let Ok(mut guard) = CACHE.lock() {
         *guard = Some(PayloadCache::default());
     }
+    start_offline_watch();
+}
+
+static OFFLINE_WATCH_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Clear the cache when the app goes offline or online, or the offline
+/// session flag flips: a payload built online has Qobuz rows and compact
+/// local caps, one built offline has neither. Started once per process.
+fn start_offline_watch() {
+    if OFFLINE_WATCH_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    crate::spawn(async {
+        let mut rx = crate::offline_fwd::engine().subscribe();
+        let mode = |s: &qbz_app::offline_mode::OfflineStatus| (s.is_offline(), s.offline_session);
+        let mut last = mode(&rx.borrow_and_update());
+        while rx.changed().await.is_ok() {
+            let now = mode(&rx.borrow_and_update());
+            if now != last {
+                last = now;
+                invalidate();
+            }
+        }
+    });
 }
 
 /// Drop it on logout — a cached payload holds the previous account's library.

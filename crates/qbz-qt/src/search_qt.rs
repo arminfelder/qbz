@@ -117,6 +117,8 @@ pub fn teardown() {
 
 pub fn set_enabled(on: bool) {
     with_service((), |s| s.set_enabled(on));
+    // Cached dropdowns were built with the previous ranking mode.
+    crate::search_cache_qt::invalidate();
 }
 
 // `store` — DELETED. It persisted into the Intelligent Search result cache
