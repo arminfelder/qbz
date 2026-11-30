@@ -1,4 +1,5 @@
 //! Frontend-agnostic text/date utilities extracted from the qbz binary.
+pub mod artist_key;
 pub mod dates;
 pub mod names;
 pub mod sleep;
