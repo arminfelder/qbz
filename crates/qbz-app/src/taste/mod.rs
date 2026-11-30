@@ -8,6 +8,7 @@ pub mod coplay;
 pub mod dailyq;
 pub mod keys;
 pub mod pick;
+pub mod prefs;
 pub mod profile;
 pub mod service;
 

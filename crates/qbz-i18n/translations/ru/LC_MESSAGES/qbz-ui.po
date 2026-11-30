@@ -7803,3 +7803,66 @@ msgstr "Укрепление QConnect"
 
 msgid "More stable performance, particularly bug fixes, issues that were preventing an official-style implementation, mismatched queues, and crashes. This feature is undergoing continuous improvement."
 msgstr "Более стабильная работа: исправления ошибок, проблемы, мешавшие реализации в стиле официального клиента, несовпадающие очереди и сбои. Эта функция продолжает улучшаться."
+
+msgid "SOURCES"
+msgstr "ИСТОЧНИКИ"
+
+msgid "Qobuz suggestions"
+msgstr "Предложения Qobuz"
+
+msgid "New music that Qobuz suggests for your recent listening."
+msgstr "Новая музыка, которую Qobuz предлагает на основе недавних прослушиваний."
+
+msgid "My listening sessions"
+msgstr "Мои сеансы прослушивания"
+
+msgid "Tracks you often play together with what you listened to lately, from the listening history on this device."
+msgstr "Треки, которые вы часто слушаете вместе с недавно прослушанным, по истории прослушивания на этом устройстве."
+
+msgid "Without Qobuz suggestions, mixes contain only tracks you have played before."
+msgstr "Без предложений Qobuz миксы содержат только уже прослушанные треки."
+
+msgid "MIX BALANCE"
+msgstr "БАЛАНС МИКСА"
+
+msgid "Comfort or discovery"
+msgstr "Привычное или новое"
+
+msgid "The largest share of a mix that may come from your own listening sessions. Lower brings more new music."
+msgstr "Наибольшая доля микса из ваших собственных сеансов прослушивания. Меньше — больше новой музыки."
+
+msgid "Tracks per artist"
+msgstr "Треков на исполнителя"
+
+msgid "The most tracks by one artist in a mix."
+msgstr "Максимальное число треков одного исполнителя в миксе."
+
+msgid "Artist variety"
+msgstr "Разнообразие исполнителей"
+
+msgid "How strongly a mix spreads its tracks across different artists."
+msgstr "Насколько сильно микс распределяет треки между разными исполнителями."
+
+msgid "Skip recently played"
+msgstr "Пропускать недавно прослушанное"
+
+msgid "Leave out tracks you played within this time."
+msgstr "Исключать треки, прослушанные за это время."
+
+msgid "These settings apply to DailyQ."
+msgstr "Эти настройки применяются к DailyQ."
+
+msgid "Medium"
+msgstr "Среднее"
+
+msgid "High"
+msgstr "Высокое"
+
+msgid "Last 24 hours"
+msgstr "Последние 24 часа"
+
+msgid "Last 7 days"
+msgstr "Последние 7 дней"
+
+msgid "Last 30 days"
+msgstr "Последние 30 дней"

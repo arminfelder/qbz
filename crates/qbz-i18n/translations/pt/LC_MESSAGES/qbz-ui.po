@@ -7782,3 +7782,66 @@ msgstr "Reforço do QConnect"
 
 msgid "More stable performance, particularly bug fixes, issues that were preventing an official-style implementation, mismatched queues, and crashes. This feature is undergoing continuous improvement."
 msgstr "Funcionamento mais estável, sobretudo correções de erros, problemas que impediam uma implementação ao estilo do cliente oficial, filas que não coincidiam e falhas. Esta funcionalidade está em melhoria contínua."
+
+msgid "SOURCES"
+msgstr "FONTES"
+
+msgid "Qobuz suggestions"
+msgstr "Sugestões do Qobuz"
+
+msgid "New music that Qobuz suggests for your recent listening."
+msgstr "Música nova que o Qobuz sugere com base no que ouviu recentemente."
+
+msgid "My listening sessions"
+msgstr "As minhas sessões de audição"
+
+msgid "Tracks you often play together with what you listened to lately, from the listening history on this device."
+msgstr "Faixas que costuma ouvir junto com o que ouviu recentemente, a partir do histórico de audição deste dispositivo."
+
+msgid "Without Qobuz suggestions, mixes contain only tracks you have played before."
+msgstr "Sem sugestões do Qobuz, as misturas contêm apenas faixas que já ouviu."
+
+msgid "MIX BALANCE"
+msgstr "EQUILÍBRIO DA MISTURA"
+
+msgid "Comfort or discovery"
+msgstr "Conforto ou descoberta"
+
+msgid "The largest share of a mix that may come from your own listening sessions. Lower brings more new music."
+msgstr "A maior parte de uma mistura que pode vir das suas próprias sessões de audição. Mais baixo traz mais música nova."
+
+msgid "Tracks per artist"
+msgstr "Faixas por artista"
+
+msgid "The most tracks by one artist in a mix."
+msgstr "O número máximo de faixas de um artista numa mistura."
+
+msgid "Artist variety"
+msgstr "Variedade de artistas"
+
+msgid "How strongly a mix spreads its tracks across different artists."
+msgstr "Quanto uma mistura distribui as faixas por artistas diferentes."
+
+msgid "Skip recently played"
+msgstr "Ignorar o reproduzido recentemente"
+
+msgid "Leave out tracks you played within this time."
+msgstr "Excluir as faixas que reproduziu neste período."
+
+msgid "These settings apply to DailyQ."
+msgstr "Estas definições aplicam-se ao DailyQ."
+
+msgid "Medium"
+msgstr "Média"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "Last 24 hours"
+msgstr "Últimas 24 horas"
+
+msgid "Last 7 days"
+msgstr "Últimos 7 dias"
+
+msgid "Last 30 days"
+msgstr "Últimos 30 dias"

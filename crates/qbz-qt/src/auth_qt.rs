@@ -242,6 +242,8 @@ async fn bind_per_user_stores(dir: &std::path::Path, user_id: u64) {
     crate::artist_blacklist::init_for_user(dir);
     // "Not interested" dismissals on Recommendations cards.
     crate::reco_dismiss_qt::init_for_user(dir);
+    // Recommendations settings (DailyQ engine knobs).
+    crate::reco_prefs_qt::init_for_user(dir);
     // Offline DOWNLOAD cache (index.db + library.db + cached-id seed) —
     // awaited so the ready-set is seeded before any view can build rows.
     crate::offline_qt::activate(user_id).await;
@@ -507,6 +509,7 @@ where
     crate::myqbz_builder_qt::teardown();
     crate::artist_blacklist::teardown();
     crate::reco_dismiss_qt::teardown();
+    crate::reco_prefs_qt::teardown();
     // Every source's per-user handle and cache: the pooled `library.db`
     // handles, the Plex art memo, the ephemeral session store. Without this
     // the next account inherits the previous one's handles out of a `'static`

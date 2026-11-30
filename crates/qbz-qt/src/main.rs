@@ -261,6 +261,7 @@ mod myqbz_qt;
 mod artist_blacklist;
 mod blacklist_qt;
 mod reco_dismiss_qt;
+mod reco_prefs_qt;
 // Artist page per-section release sort, persisted by release_type. Co-owns
 // `<data-dir>/qbz/artist_ui.json` with the Slint's crates/qbz/src/artist_prefs.rs
 // exactly the way library_prefs co-owns favorites_ui.json.

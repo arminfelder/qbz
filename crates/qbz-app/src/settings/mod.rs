@@ -15,6 +15,7 @@ pub mod playlist_play_history;
 pub mod media_servers;
 pub mod plex;
 pub mod album_play_history;
+pub mod reco_prefs;
 pub mod reco_store;
 pub mod remote_control;
 pub mod scrobblers;

@@ -7765,3 +7765,66 @@ msgstr "QConnect の強化"
 
 msgid "More stable performance, particularly bug fixes, issues that were preventing an official-style implementation, mismatched queues, and crashes. This feature is undergoing continuous improvement."
 msgstr "動作がより安定しました。不具合の修正、公式クライアントと同じ形の実装を妨げていた問題、一致しないキュー、クラッシュへの対応です。この機能は継続的に改善しています。"
+
+msgid "SOURCES"
+msgstr "ソース"
+
+msgid "Qobuz suggestions"
+msgstr "Qobuzのおすすめ"
+
+msgid "New music that Qobuz suggests for your recent listening."
+msgstr "最近の再生に合わせてQobuzがすすめる新しい音楽。"
+
+msgid "My listening sessions"
+msgstr "自分の再生セッション"
+
+msgid "Tracks you often play together with what you listened to lately, from the listening history on this device."
+msgstr "最近聴いた曲と一緒によく再生する曲。このデバイスの再生履歴から選びます。"
+
+msgid "Without Qobuz suggestions, mixes contain only tracks you have played before."
+msgstr "Qobuzのおすすめがない場合、ミックスには再生したことのある曲だけが入ります。"
+
+msgid "MIX BALANCE"
+msgstr "ミックスのバランス"
+
+msgid "Comfort or discovery"
+msgstr "なじみか発見か"
+
+msgid "The largest share of a mix that may come from your own listening sessions. Lower brings more new music."
+msgstr "ミックスのうち自分の再生セッションから選ぶ曲の上限。低くするほど新しい音楽が増えます。"
+
+msgid "Tracks per artist"
+msgstr "アーティストごとの曲数"
+
+msgid "The most tracks by one artist in a mix."
+msgstr "1つのミックスに入る同じアーティストの曲の上限。"
+
+msgid "Artist variety"
+msgstr "アーティストの多様性"
+
+msgid "How strongly a mix spreads its tracks across different artists."
+msgstr "ミックスの曲をどれだけ異なるアーティストに分散させるか。"
+
+msgid "Skip recently played"
+msgstr "最近再生した曲を除外"
+
+msgid "Leave out tracks you played within this time."
+msgstr "この期間内に再生した曲を除外します。"
+
+msgid "These settings apply to DailyQ."
+msgstr "これらの設定はDailyQに適用されます。"
+
+msgid "Medium"
+msgstr "中"
+
+msgid "High"
+msgstr "高"
+
+msgid "Last 24 hours"
+msgstr "過去24時間"
+
+msgid "Last 7 days"
+msgstr "過去7日間"
+
+msgid "Last 30 days"
+msgstr "過去30日間"

@@ -1009,7 +1009,8 @@ where
     let qobuz = CoreQobuz {
         runtime: Arc::clone(runtime),
     };
-    qbz_app::taste::dailyq::build_daily(&qobuz, inputs).await
+    let prefs = crate::reco_prefs_qt::load();
+    qbz_app::taste::dailyq::build_daily(&qobuz, inputs, &prefs).await
 }
 
 /// The Qobuz calls of the engine DailyQ, over the app runtime.

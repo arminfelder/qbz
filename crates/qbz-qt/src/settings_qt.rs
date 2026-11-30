@@ -1826,6 +1826,64 @@ fn index_of(values: &[&str], key: &str, default: usize) -> i32 {
     values.iter().position(|v| *v == key).unwrap_or(default) as i32
 }
 
+const RECO_VARIETY_LABELS: &[&str] = &["Low", "Medium", "High"];
+const RECO_VARIETY_VALUES: &[qbz_app::taste::prefs::Variety] = &[
+    qbz_app::taste::prefs::Variety::Low,
+    qbz_app::taste::prefs::Variety::Medium,
+    qbz_app::taste::prefs::Variety::High,
+];
+const RECO_REPEAT_LABELS: &[&str] = &["Off", "Last 24 hours", "Last 7 days", "Last 30 days"];
+const RECO_REPEAT_VALUES: &[qbz_app::taste::prefs::RepeatWindow] = &[
+    qbz_app::taste::prefs::RepeatWindow::Off,
+    qbz_app::taste::prefs::RepeatWindow::Day,
+    qbz_app::taste::prefs::RepeatWindow::Week,
+    qbz_app::taste::prefs::RepeatWindow::Month,
+];
+
+/// The Recommendations section (`RecommendationSettings.qml`).
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoSettingsDoc {
+    pub familiar_percent: i32,
+    pub familiar_max: i32,
+    pub tracks_per_artist: i32,
+    pub tracks_per_artist_min: i32,
+    pub tracks_per_artist_max: i32,
+    pub varieties: Vec<String>,
+    pub variety_index: i32,
+    pub repeat_windows: Vec<String>,
+    pub repeat_window_index: i32,
+    pub use_qobuz_suggestions: bool,
+    pub use_listening_sessions: bool,
+}
+
+fn reco_settings_doc() -> RecoSettingsDoc {
+    use qbz_app::taste::prefs::{MAX_FAMILIAR_PERCENT, MAX_TRACKS_PER_ARTIST, MIN_TRACKS_PER_ARTIST};
+    let prefs = crate::reco_prefs_qt::load();
+    let position = |found: Option<usize>| found.unwrap_or(0) as i32;
+    RecoSettingsDoc {
+        familiar_percent: i32::from(prefs.familiar_percent),
+        familiar_max: i32::from(MAX_FAMILIAR_PERCENT),
+        tracks_per_artist: i32::from(prefs.tracks_per_artist),
+        tracks_per_artist_min: i32::from(MIN_TRACKS_PER_ARTIST),
+        tracks_per_artist_max: i32::from(MAX_TRACKS_PER_ARTIST),
+        varieties: RECO_VARIETY_LABELS.iter().map(|l| qbz_i18n::t(l)).collect(),
+        variety_index: position(RECO_VARIETY_VALUES.iter().position(|v| *v == prefs.variety)),
+        repeat_windows: RECO_REPEAT_LABELS.iter().map(|l| qbz_i18n::t(l)).collect(),
+        repeat_window_index: position(
+            RECO_REPEAT_VALUES.iter().position(|v| *v == prefs.repeat_window),
+        ),
+        use_qobuz_suggestions: prefs.use_qobuz_suggestions,
+        use_listening_sessions: prefs.use_listening_sessions,
+    }
+}
+
+fn update_reco_prefs(change: impl FnOnce(&mut qbz_app::taste::prefs::RecoPrefs)) {
+    if let Err(e) = crate::reco_prefs_qt::update(change) {
+        log::error!("[qbz-qt] persist recommendation settings failed: {e}");
+    }
+}
+
 /// Preferred-GPU dropdown. CLASS-LEVEL — Auto / integrated / discrete — which
 /// is the ceiling of what any of these platforms offers (Qt: "No further
 /// adapter configurability is provided at this time"; Slint's wgpu path is
@@ -2409,6 +2467,8 @@ pub struct SettingsDoc {
     // Integrations (phase 19)
     #[serde(rename = "showRecommendations")]
     pub show_recommendations: bool,
+    /// Settings > Recommendations (engine-built mixes).
+    pub reco: RecoSettingsDoc,
     #[serde(rename = "musicbrainzEnabled")]
     pub musicbrainz_enabled: bool,
     #[serde(rename = "scrobbleEnabled")]
@@ -2948,6 +3008,7 @@ pub async fn publish_snapshot() {
                 .map(|t| index_of(TRAY_ICON_VALUES, &t.tray_icon_theme, 0))
                 .unwrap_or(0),
             show_recommendations: crate::integrations_qt::show_recommendations(),
+            reco: reco_settings_doc(),
             musicbrainz_enabled: pref_bool("musicbrainz_enabled", true),
             scrobble_enabled: scrobble_snap.enabled,
             scrobble_ui_collapsed: scrobble_snap.ui_collapsed,
@@ -3902,6 +3963,14 @@ pub async fn settings_bool(runtime: &Arc<AppRuntime<LoggingAdapter>>, key: &str,
         "show-recommendations" => {
             crate::integrations_qt::set_show_recommendations(value).map(|_| Apply::None)
         }
+        "reco-use-qobuz-suggestions" => crate::reco_prefs_qt::update(|p| {
+            p.use_qobuz_suggestions = value;
+        })
+        .map(|_| Apply::None),
+        "reco-use-listening-sessions" => crate::reco_prefs_qt::update(|p| {
+            p.use_listening_sessions = value;
+        })
+        .map(|_| Apply::None),
         "musicbrainz" => {
             match crate::integrations_qt::set_musicbrainz_enabled(value) {
                 Ok(()) => {
@@ -4474,6 +4543,18 @@ pub async fn settings_select(runtime: &Arc<AppRuntime<LoggingAdapter>>, key: &st
                 crate::theme_qt::publish_theme();
             }
         }
+        "reco-variety" => {
+            let Some(variety) = RECO_VARIETY_VALUES.get(index).copied() else {
+                return;
+            };
+            update_reco_prefs(|p| p.variety = variety);
+        }
+        "reco-repeat-window" => {
+            let Some(window) = RECO_REPEAT_VALUES.get(index).copied() else {
+                return;
+            };
+            update_reco_prefs(|p| p.repeat_window = window);
+        }
         other => log::warn!("[qbz-qt] unknown settings select key: {other}"),
     }
     publish_snapshot().await;
@@ -4488,6 +4569,14 @@ pub async fn settings_slider(runtime: &Arc<AppRuntime<LoggingAdapter>>, key: &st
         // JSON would store 0.62 as 0.6200000047683716.
         save_pref("wallpaper_blur", serde_json::json!(f64::from(value.clamp(0, 100)) / 100.0));
         crate::shell_bridge::ui(move |mut b| b.as_mut().set_wallpaper_blur(blur));
+    }
+    if key == "reco-familiar-percent" {
+        let percent = value.clamp(0, 100) as u8;
+        update_reco_prefs(|p| p.familiar_percent = percent);
+    }
+    if key == "reco-tracks-per-artist" {
+        let count = value.clamp(0, 100) as u8;
+        update_reco_prefs(|p| p.tracks_per_artist = count);
     }
     if key == "buffer-seconds" {
         let seconds = value.clamp(1, 10) as u8;

@@ -656,6 +656,7 @@ fn main() {
                 "qml/rows/TrackRow.qml",
                 "qml/settings/AppearanceSettings.qml",
                 "qml/settings/NavigationSettings.qml",
+                "qml/settings/RecommendationSettings.qml",
                 "qml/settings/UpdatesSettings.qml",
                 "qml/settings/CustomThemeEditor.qml",
                 "qml/settings/IntegrationsSettings.qml",

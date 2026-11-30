@@ -7784,3 +7784,66 @@ msgstr "QConnect gehärtet"
 
 msgid "More stable performance, particularly bug fixes, issues that were preventing an official-style implementation, mismatched queues, and crashes. This feature is undergoing continuous improvement."
 msgstr "Stabileres Verhalten, vor allem Fehlerbehebungen, Probleme, die eine Umsetzung im Stil des offiziellen Clients verhinderten, nicht übereinstimmende Warteschlangen und Abstürze. Diese Funktion wird laufend weiter verbessert."
+
+msgid "SOURCES"
+msgstr "QUELLEN"
+
+msgid "Qobuz suggestions"
+msgstr "Qobuz-Vorschläge"
+
+msgid "New music that Qobuz suggests for your recent listening."
+msgstr "Neue Musik, die Qobuz passend zu deinem letzten Hören vorschlägt."
+
+msgid "My listening sessions"
+msgstr "Meine Hörsitzungen"
+
+msgid "Tracks you often play together with what you listened to lately, from the listening history on this device."
+msgstr "Titel, die du oft zusammen mit dem zuletzt Gehörten spielst, aus dem Hörverlauf auf diesem Gerät."
+
+msgid "Without Qobuz suggestions, mixes contain only tracks you have played before."
+msgstr "Ohne Qobuz-Vorschläge enthalten Mixe nur Titel, die du schon gehört hast."
+
+msgid "MIX BALANCE"
+msgstr "MIX-BALANCE"
+
+msgid "Comfort or discovery"
+msgstr "Vertrautes oder Neues"
+
+msgid "The largest share of a mix that may come from your own listening sessions. Lower brings more new music."
+msgstr "Der größte Anteil eines Mixes, der aus deinen eigenen Hörsitzungen stammen darf. Niedriger bringt mehr neue Musik."
+
+msgid "Tracks per artist"
+msgstr "Titel pro Künstler"
+
+msgid "The most tracks by one artist in a mix."
+msgstr "Die höchste Anzahl an Titeln eines Künstlers in einem Mix."
+
+msgid "Artist variety"
+msgstr "Künstlervielfalt"
+
+msgid "How strongly a mix spreads its tracks across different artists."
+msgstr "Wie stark ein Mix seine Titel auf verschiedene Künstler verteilt."
+
+msgid "Skip recently played"
+msgstr "Kürzlich Gehörtes auslassen"
+
+msgid "Leave out tracks you played within this time."
+msgstr "Titel auslassen, die du in diesem Zeitraum gehört hast."
+
+msgid "These settings apply to DailyQ."
+msgstr "Diese Einstellungen gelten für DailyQ."
+
+msgid "Medium"
+msgstr "Mittel"
+
+msgid "High"
+msgstr "Hoch"
+
+msgid "Last 24 hours"
+msgstr "Letzte 24 Stunden"
+
+msgid "Last 7 days"
+msgstr "Letzte 7 Tage"
+
+msgid "Last 30 days"
+msgstr "Letzte 30 Tage"
