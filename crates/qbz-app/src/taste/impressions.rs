@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use qbz_reco_engine::{Sample, Signal};
+use qbz_reco_engine::{Context, Daypart, Sample, Signal};
 use qbz_text_utils::artist_key::normalize_artist_key;
 use rusqlite::{params, Connection};
 
@@ -129,7 +129,13 @@ impl ImpressionStore {
     }
 
     /// Labelled training samples, newest first, at most [`MAX_SAMPLES`].
-    pub fn samples(&self, listens: &[ListenRow], now: i64) -> Result<Vec<Sample>, String> {
+    /// Each sample carries the context of the listen that labelled it.
+    pub fn samples(
+        &self,
+        listens: &[ListenRow],
+        now: i64,
+        context_of: &dyn Fn(i64) -> Option<Context>,
+    ) -> Result<Vec<Sample>, String> {
         let outcomes = listen_outcomes(listens);
         let columns: Vec<&str> = SIGNAL_COLUMNS.iter().map(|(_, c)| *c).collect();
         let mut stmt = self
@@ -155,8 +161,12 @@ impl ImpressionStore {
         let samples = rows
             .flatten()
             .filter_map(|(key, shown_at, signals)| {
-                let played = label(outcomes.get(&key)?, shown_at)?;
-                Some(Sample { signals, played })
+                let (played, listened_at) = label(outcomes.get(&key)?, shown_at)?;
+                Some(Sample {
+                    signals,
+                    played,
+                    context: context_of(listened_at),
+                })
             })
             .take(MAX_SAMPLES)
             .collect();
@@ -175,14 +185,20 @@ pub fn mix_ranker(user_dir: Option<&Path>, listens: &[ListenRow], now: i64) -> B
     let Some(dir) = user_dir else {
         return prior_ranker();
     };
-    let samples = match ImpressionStore::open_at(dir).and_then(|store| store.samples(listens, now)) {
+    let samples = match ImpressionStore::open_at(dir)
+        .and_then(|store| store.samples(listens, now, &local_context))
+    {
         Ok(samples) => samples,
         Err(e) => {
             log::warn!("[taste] ranker uses fixed weights: {e}");
             return prior_ranker();
         }
     };
-    let ranker = qbz_reco_engine::BlendedRanker::fit(qbz_reco_engine::LinearRanker::default(), &samples);
+    let ranker = qbz_reco_engine::BlendedRanker::fit(
+        qbz_reco_engine::LinearRanker::default(),
+        &samples,
+        local_context(now),
+    );
     log::info!(
         "[taste] ranker: {} labelled impressions, learned share {:.2}",
         samples.len(),
@@ -221,12 +237,23 @@ fn listen_outcomes(listens: &[ListenRow]) -> HashMap<String, Vec<(i64, bool)>> {
     outcomes
 }
 
-/// The first outcome within the label window after `shown_at`.
-fn label(outcomes: &[(i64, bool)], shown_at: i64) -> Option<bool> {
+/// The first outcome within the label window after `shown_at`:
+/// (played, when it was listened to).
+fn label(outcomes: &[(i64, bool)], shown_at: i64) -> Option<(bool, i64)> {
     outcomes
         .iter()
         .find(|(started_at, _)| *started_at >= shown_at && *started_at - shown_at <= LABEL_WINDOW_SECS)
-        .map(|(_, played)| *played)
+        .map(|(started_at, played)| (*played, *started_at))
+}
+
+/// Local daypart and weekend flag of a unix time, in the system time zone.
+pub fn local_context(unix_secs: i64) -> Option<Context> {
+    use chrono::{Datelike, TimeZone, Timelike, Weekday};
+    let local = chrono::Local.timestamp_opt(unix_secs, 0).single()?;
+    Some(Context {
+        daypart: Daypart::from_hour(local.hour()),
+        weekend: matches!(local.weekday(), Weekday::Sat | Weekday::Sun),
+    })
 }
 
 #[cfg(test)]
@@ -235,6 +262,10 @@ mod tests {
     use crate::listen_log::EndReason;
 
     const NOW: i64 = 1_000_000_000;
+
+    fn no_context(_: i64) -> Option<Context> {
+        None
+    }
 
     fn impression(artist: &str, title: &str, signal: Signal, score: f32) -> Impression {
         Impression {
@@ -290,7 +321,7 @@ mod tests {
             )
             .unwrap();
         let listens = vec![listen("a", "PLAYED", NOW + 60, true), listen("B", "skipped", NOW + 120, false)];
-        let mut samples = store.samples(&listens, NOW + 1_000).unwrap();
+        let mut samples = store.samples(&listens, NOW + 1_000, &no_context).unwrap();
         samples.sort_by_key(|s| s.played);
         assert_eq!(samples.len(), 2);
         assert!(!samples[0].played);
@@ -305,7 +336,7 @@ mod tests {
         store.record("daily", &[impression("A", "t", Signal::CoPlay, 0.9)], NOW).unwrap();
         let before = listen("A", "t", NOW - 10, true);
         let late = listen("A", "t", NOW + LABEL_WINDOW_SECS + 10, true);
-        assert!(store.samples(&[before, late], NOW + LABEL_WINDOW_SECS * 2).unwrap().is_empty());
+        assert!(store.samples(&[before, late], NOW + LABEL_WINDOW_SECS * 2, &no_context).unwrap().is_empty());
     }
 
     #[test]
@@ -316,7 +347,25 @@ mod tests {
         store.record("daily", &shown, NOW + 60).unwrap();
         store.record("weekly", &shown, NOW + 60).unwrap();
         let listens = [listen("A", "t", NOW + 120, true)];
-        assert_eq!(store.samples(&listens, NOW + 200).unwrap().len(), 2);
+        assert_eq!(store.samples(&listens, NOW + 200, &no_context).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn samples_carry_the_context_of_the_listen_not_of_the_showing() {
+        let mut store = ImpressionStore::open_in_memory().unwrap();
+        store.record("daily", &[impression("A", "t", Signal::CoPlay, 0.9)], NOW).unwrap();
+        let listens = [listen("A", "t", NOW + 3_600, true)];
+        let evening_at_listen = |at: i64| {
+            let daypart = if at == NOW + 3_600 { Daypart::Evening } else { Daypart::Morning };
+            Some(Context { daypart, weekend: false })
+        };
+        let samples = store.samples(&listens, NOW + 7_200, &evening_at_listen).unwrap();
+        assert_eq!(samples[0].context.map(|c| c.daypart), Some(Daypart::Evening));
+    }
+
+    #[test]
+    fn local_context_maps_a_time_to_a_daypart() {
+        assert!(local_context(NOW).is_some());
     }
 
     #[test]
@@ -325,6 +374,6 @@ mod tests {
         store.record("daily", &[impression("A", "old", Signal::CoPlay, 0.9)], NOW).unwrap();
         store.record("daily", &[], NOW + KEEP_SECS + DAY_SECS).unwrap();
         let listens = [listen("A", "old", NOW + 60, true)];
-        assert!(store.samples(&listens, NOW + KEEP_SECS + DAY_SECS).unwrap().is_empty());
+        assert!(store.samples(&listens, NOW + KEEP_SECS + DAY_SECS, &no_context).unwrap().is_empty());
     }
 }

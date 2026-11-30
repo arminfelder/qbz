@@ -3,6 +3,10 @@
 //!
 //! The learned share is 0 until there is enough evidence and never more
 //! than [`MAX_LEARNED_SHARE`], so a bad fit cannot take over the ranking.
+//!
+//! With a [`Context`], every signal also gets a weight per part of the day
+//! and for weekends, so the model can learn for example that co-play picks
+//! work in the evening but not in the morning.
 
 use std::collections::BTreeMap;
 
@@ -29,41 +33,96 @@ const EPOCHS: usize = 500;
 const LEARNING_RATE: f32 = 0.5;
 const L2: f32 = 0.01;
 
+/// When a track was played or is about to be offered. Local time, decided
+/// by the host; the engine has no clock and no time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Context {
+    pub daypart: Daypart,
+    pub weekend: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Daypart {
+    /// 00:00 to 05:59.
+    Night,
+    /// 06:00 to 11:59.
+    Morning,
+    /// 12:00 to 17:59.
+    Afternoon,
+    /// 18:00 to 23:59.
+    Evening,
+}
+
+impl Daypart {
+    /// From the local hour, 0..=23. Hours above 23 count as evening.
+    pub fn from_hour(hour: u32) -> Self {
+        match hour {
+            0..=5 => Daypart::Night,
+            6..=11 => Daypart::Morning,
+            12..=17 => Daypart::Afternoon,
+            _ => Daypart::Evening,
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+const DAYPARTS: usize = 4;
+/// Per signal: one input per daypart plus one for weekends.
+const CONTEXT_SLOTS: usize = DAYPARTS + 1;
+const BASE_INPUTS: usize = 7;
+const INPUTS: usize = BASE_INPUTS + 6 * CONTEXT_SLOTS;
+
 /// One shown track and whether the user played it (true) or skipped it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sample {
     pub signals: BTreeMap<Signal, f32>,
     pub played: bool,
+    /// When the user played or skipped it.
+    pub context: Option<Context>,
 }
 
-/// Inputs: one score per signal (0 when absent) and the agreement count
-/// (positive signals beyond the first, scaled to 0..1).
-fn inputs(signals: &BTreeMap<Signal, f32>) -> [f32; 7] {
-    let mut x = [0.0; 7];
+/// Inputs: one score per signal (0 when absent), the agreement count
+/// (positive signals beyond the first, scaled to 0..1), then each signal
+/// score crossed with the daypart and with the weekend flag.
+fn inputs(signals: &BTreeMap<Signal, f32>, context: Option<Context>) -> [f32; INPUTS] {
+    let mut x = [0.0; INPUTS];
     for (slot, signal) in SIGNALS.iter().enumerate() {
         x[slot] = signals.get(signal).copied().unwrap_or(0.0).clamp(0.0, 1.0);
     }
     let positive = signals.values().filter(|s| **s > 0.0).count();
     x[6] = positive.saturating_sub(1) as f32 / (SIGNALS.len() - 1) as f32;
+    let Some(context) = context else {
+        return x;
+    };
+    for slot in 0..SIGNALS.len() {
+        let block = BASE_INPUTS + slot * CONTEXT_SLOTS;
+        x[block + context.daypart.index()] = x[slot];
+        if context.weekend {
+            x[block + DAYPARTS] = x[slot];
+        }
+    }
     x
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogisticModel {
     pub bias: f32,
-    pub weights: [f32; 7],
+    pub weights: [f32; INPUTS],
 }
 
 impl LogisticModel {
     /// Full-batch gradient descent with L2 regularization. Deterministic.
     pub fn train(samples: &[Sample]) -> Self {
-        let rows: Vec<([f32; 7], f32)> = samples
+        let rows: Vec<([f32; INPUTS], f32)> = samples
             .iter()
-            .map(|s| (inputs(&s.signals), if s.played { 1.0 } else { 0.0 }))
+            .map(|s| (inputs(&s.signals, s.context), if s.played { 1.0 } else { 0.0 }))
             .collect();
         let mut model = Self {
             bias: 0.0,
-            weights: [0.0; 7],
+            weights: [0.0; INPUTS],
         };
         if rows.is_empty() {
             return model;
@@ -71,7 +130,7 @@ impl LogisticModel {
         let n = rows.len() as f32;
         for _ in 0..EPOCHS {
             let mut grad_bias = 0.0;
-            let mut grad = [0.0f32; 7];
+            let mut grad = [0.0f32; INPUTS];
             for (x, y) in &rows {
                 let error = model.probability_of(x) - y;
                 grad_bias += error;
@@ -87,14 +146,15 @@ impl LogisticModel {
         model
     }
 
-    fn probability_of(&self, x: &[f32; 7]) -> f32 {
+    fn probability_of(&self, x: &[f32; INPUTS]) -> f32 {
         let z = self.bias + self.weights.iter().zip(x).map(|(w, xi)| w * xi).sum::<f32>();
         1.0 / (1.0 + (-z).exp())
     }
 
-    /// Probability that the user plays a track with these signal scores.
-    pub fn probability(&self, signals: &BTreeMap<Signal, f32>) -> f32 {
-        self.probability_of(&inputs(signals))
+    /// Probability that the user plays a track with these signal scores
+    /// in this context.
+    pub fn probability(&self, signals: &BTreeMap<Signal, f32>, context: Option<Context>) -> f32 {
+        self.probability_of(&inputs(signals, context))
     }
 }
 
@@ -116,17 +176,20 @@ pub struct BlendedRanker {
     prior_max: f32,
     model: LogisticModel,
     share: f32,
+    /// The context the mix is built in.
+    now: Option<Context>,
 }
 
 impl BlendedRanker {
-    pub fn fit(prior: LinearRanker, samples: &[Sample]) -> Self {
+    /// `now` is the context the ranked mix will be listened in.
+    pub fn fit(prior: LinearRanker, samples: &[Sample], now: Option<Context>) -> Self {
         let share = learned_share(samples);
         let model = if share > 0.0 {
             LogisticModel::train(samples)
         } else {
             LogisticModel {
                 bias: 0.0,
-                weights: [0.0; 7],
+                weights: [0.0; INPUTS],
             }
         };
         let prior_max = prior.weights.values().sum::<f32>()
@@ -136,6 +199,7 @@ impl BlendedRanker {
             prior_max: prior_max.max(f32::EPSILON),
             model,
             share,
+            now,
         }
     }
 
@@ -154,7 +218,8 @@ impl Ranker for BlendedRanker {
         if self.share == 0.0 {
             return prior;
         }
-        (1.0 - self.share) * prior + self.share * self.model.probability(&candidate.signals)
+        (1.0 - self.share) * prior
+            + self.share * self.model.probability(&candidate.signals, self.now)
     }
 }
 
@@ -166,7 +231,12 @@ mod tests {
         Sample {
             signals: BTreeMap::from([(signal, score)]),
             played,
+            context: None,
         }
+    }
+
+    fn at(daypart: Daypart, weekend: bool) -> Option<Context> {
+        Some(Context { daypart, weekend })
     }
 
     /// The user plays co-play picks and skips Qobuz suggestions.
@@ -200,8 +270,8 @@ mod tests {
     #[test]
     fn the_model_learns_which_signal_predicts_plays() {
         let model = LogisticModel::train(&coplay_lover(300));
-        let coplay = model.probability(&BTreeMap::from([(Signal::CoPlay, 0.8)]));
-        let suggest = model.probability(&BTreeMap::from([(Signal::ServiceSuggest, 0.8)]));
+        let coplay = model.probability(&BTreeMap::from([(Signal::CoPlay, 0.8)]), None);
+        let suggest = model.probability(&BTreeMap::from([(Signal::ServiceSuggest, 0.8)]), None);
         assert!(coplay > 0.7, "{coplay}");
         assert!(suggest < 0.3, "{suggest}");
     }
@@ -209,7 +279,7 @@ mod tests {
     #[test]
     fn without_evidence_the_blend_keeps_the_prior_order() {
         let prior = LinearRanker::default();
-        let ranker = BlendedRanker::fit(prior.clone(), &[]);
+        let ranker = BlendedRanker::fit(prior.clone(), &[], None);
         let mut a = Candidate::new("a", "1");
         a.signals.insert(Signal::CoPlay, 0.9);
         let mut b = Candidate::new("b", "2");
@@ -219,6 +289,46 @@ mod tests {
             ranker.score(&a) > ranker.score(&b),
             prior.score(&a) > prior.score(&b)
         );
+    }
+
+    #[test]
+    fn dayparts_follow_the_clock() {
+        assert_eq!(Daypart::from_hour(0), Daypart::Night);
+        assert_eq!(Daypart::from_hour(5), Daypart::Night);
+        assert_eq!(Daypart::from_hour(6), Daypart::Morning);
+        assert_eq!(Daypart::from_hour(12), Daypart::Afternoon);
+        assert_eq!(Daypart::from_hour(18), Daypart::Evening);
+        assert_eq!(Daypart::from_hour(23), Daypart::Evening);
+    }
+
+    #[test]
+    fn the_model_learns_a_signal_that_works_only_in_the_evening() {
+        // Co-play picks are played in the evening and skipped in the morning.
+        let samples: Vec<Sample> = (0..400)
+            .flat_map(|n| {
+                let evening = n % 2 == 0;
+                let daypart = if evening { Daypart::Evening } else { Daypart::Morning };
+                [Sample {
+                    signals: BTreeMap::from([(Signal::CoPlay, 0.8)]),
+                    played: evening == (n % 10 != 1),
+                    context: at(daypart, false),
+                }]
+            })
+            .collect();
+        let model = LogisticModel::train(&samples);
+        let signals = BTreeMap::from([(Signal::CoPlay, 0.8)]);
+        let evening = model.probability(&signals, at(Daypart::Evening, false));
+        let morning = model.probability(&signals, at(Daypart::Morning, false));
+        assert!(evening > morning + 0.3, "evening {evening}, morning {morning}");
+    }
+
+    #[test]
+    fn context_free_samples_still_train_the_base_weights() {
+        let model = LogisticModel::train(&coplay_lover(300));
+        let signals = BTreeMap::from([(Signal::CoPlay, 0.8)]);
+        let without = model.probability(&signals, None);
+        let with = model.probability(&signals, at(Daypart::Morning, true));
+        assert!((without - with).abs() < 1e-6, "untrained context weights must stay 0");
     }
 
     #[test]
@@ -233,7 +343,7 @@ mod tests {
                 ]
             })
             .collect();
-        let ranker = BlendedRanker::fit(LinearRanker::default(), &samples);
+        let ranker = BlendedRanker::fit(LinearRanker::default(), &samples, None);
         assert_eq!(ranker.share(), MAX_LEARNED_SHARE);
         let mut coplay = Candidate::new("a", "1");
         coplay.signals.insert(Signal::CoPlay, 0.7);
