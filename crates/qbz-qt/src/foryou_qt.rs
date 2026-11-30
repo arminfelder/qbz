@@ -926,18 +926,12 @@ where
                 return Vec::new();
             }
             let analysed = build_tracks_to_analyse(runtime, &seeds).await;
-            if kind == "daily" {
-                return engine_daily(runtime, seeds, analysed).await;
-            }
-            let limit = (50usize.saturating_sub(analysed.len())).max(1) as u32;
-            let tracks = dynamic_suggest(runtime, &seeds, &analysed, limit).await;
-            log::info!(
-                "[qbz-qt] mix '{kind}': {} seeds, {} analysed -> {} tracks",
-                seeds.len(),
-                analysed.len(),
-                tracks.len()
-            );
-            tracks
+            let mix_kind = if kind == "weekly" {
+                qbz_app::taste::dailyq::MixKind::Weekly
+            } else {
+                qbz_app::taste::dailyq::MixKind::Daily
+            };
+            engine_mix(runtime, seeds, analysed, mix_kind).await
         }
         "fav" => {
             let mut tracks = favorite_tracks(runtime).await;
@@ -978,14 +972,15 @@ where
     }
 }
 
-/// How far back DailyQ reads the listen log for co-play.
-const DAILY_HISTORY_SECS: i64 = 90 * 24 * 60 * 60;
+/// How far back DailyQ and WeeklyQ read the listen log for co-play.
+const MIX_HISTORY_SECS: i64 = 90 * 24 * 60 * 60;
 
-/// DailyQ through the reco engine (`qbz_app::taste::dailyq`).
-async fn engine_daily<A>(
+/// DailyQ / WeeklyQ through the reco engine (`qbz_app::taste::dailyq`).
+async fn engine_mix<A>(
     runtime: &Arc<AppRuntime<A>>,
     seeds: Vec<u64>,
     analysed: Vec<TrackToAnalyse>,
+    kind: qbz_app::taste::dailyq::MixKind,
 ) -> Vec<Track>
 where
     A: FrontendAdapter + Send + Sync + 'static,
@@ -999,10 +994,10 @@ where
     } else {
         Vec::new()
     };
-    let inputs = qbz_app::taste::dailyq::DailyInputs {
+    let inputs = qbz_app::taste::dailyq::MixInputs {
         listened_ids: seeds,
         analysed,
-        listens: crate::listen_log_qt::rows_since(now - DAILY_HISTORY_SECS).await,
+        listens: crate::listen_log_qt::rows_since(now - MIX_HISTORY_SECS).await,
         blacklisted_artists,
         now,
     };
@@ -1010,10 +1005,10 @@ where
         runtime: Arc::clone(runtime),
     };
     let prefs = crate::reco_prefs_qt::load();
-    qbz_app::taste::dailyq::build_daily(&qobuz, inputs, &prefs).await
+    qbz_app::taste::dailyq::build_mix(&qobuz, inputs, &prefs, kind).await
 }
 
-/// The Qobuz calls of the engine DailyQ, over the app runtime.
+/// The Qobuz calls of the engine mixes, over the app runtime.
 struct CoreQobuz<A: FrontendAdapter + Send + Sync + 'static> {
     runtime: Arc<AppRuntime<A>>,
 }

@@ -1,4 +1,4 @@
-// Settings > Recommendations — the knobs of engine-built mixes (DailyQ).
+// Settings > Recommendations — the knobs of engine-built mixes (DailyQ, WeeklyQ).
 // Values live in settingsJson under `reco`; writes go through the shared
 // settingsBool / settingsSelect / settingsSlider keys ("reco-*").
 import QtQuick
@@ -130,7 +130,7 @@ Column {
     Text {
         width: parent.width
         wrapMode: Text.WordWrap
-        text: QbzSession.tr("These settings apply to DailyQ.", QbzSession.trRev)
+        text: QbzSession.tr("These settings apply to DailyQ and WeeklyQ.", QbzSession.trRev)
         color: theme.textSecondary
         font.pixelSize: root.kioskHost ? theme.fontBody * 1.2 : theme.fontBody
     }

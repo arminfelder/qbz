@@ -3500,8 +3500,8 @@ msgstr "Skip recently played"
 msgid "Leave out tracks you played within this time."
 msgstr "Leave out tracks you played within this time."
 
-msgid "These settings apply to DailyQ."
-msgstr "These settings apply to DailyQ."
+msgid "These settings apply to DailyQ and WeeklyQ."
+msgstr "These settings apply to DailyQ and WeeklyQ."
 
 msgid "Medium"
 msgstr "Medium"

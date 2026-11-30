@@ -1,10 +1,12 @@
-//! DailyQ built by the reco engine.
+//! DailyQ and WeeklyQ built by the reco engine.
 //!
 //! Two sources go into the engine: the Qobuz `/dynamic/suggest` list (new
 //! music) and co-play from the listen log (session neighbours of what the
 //! user played lately). [`RecoPrefs`] selects the sources and sets the
 //! familiar share, artist spread and repeat window. The engine adds
 //! blacklist exclusion and the skip penalty.
+//!
+//! The two mixes differ in their seeds and repeat window (see [`MixKind`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -22,7 +24,9 @@ use super::coplay::{name_key, CoPlayIndex, CoPlayRetriever};
 use super::prefs::RecoPrefs;
 use crate::listen_log::{is_play, ListenRow};
 
-pub const DAILY_COUNT: usize = 50;
+pub const MIX_COUNT: usize = 50;
+/// The window WeeklyQ seeds from, and its shortest repeat window.
+pub const WEEK_SECS: i64 = 7 * 24 * 60 * 60;
 /// Below this many engine results, the plain Qobuz list is used instead.
 pub const MIN_ENGINE_RESULTS: usize = 10;
 const COPLAY_SEEDS: usize = 20;
@@ -41,7 +45,7 @@ pub trait QobuzTracks: Send + Sync {
     async fn track(&self, id: u64) -> Option<Track>;
 }
 
-pub struct DailyInputs {
+pub struct MixInputs {
     /// Qobuz ids for the suggest call (recent plays and favorites).
     pub listened_ids: Vec<u64>,
     pub analysed: Vec<TrackToAnalyse>,
@@ -53,20 +57,47 @@ pub struct DailyInputs {
     pub now: i64,
 }
 
-pub async fn build_daily<Q: QobuzTracks>(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MixKind {
+    /// Seeds: the most recent distinct plays.
+    Daily,
+    /// Seeds: the most played tracks of the last 7 days. Tracks played in
+    /// the last 7 days are left out unless the repeat window is Off.
+    Weekly,
+}
+
+impl MixKind {
+    fn repeat_window_secs(self, prefs: &RecoPrefs) -> i64 {
+        let chosen = prefs.repeat_window.seconds();
+        match self {
+            MixKind::Weekly if chosen > 0 => chosen.max(WEEK_SECS),
+            _ => chosen,
+        }
+    }
+
+    fn seeds(self, listens: &[ListenRow], now: i64) -> Vec<Seed> {
+        match self {
+            MixKind::Daily => recent_play_seeds(listens),
+            MixKind::Weekly => weekly_top_seeds(listens, now - WEEK_SECS),
+        }
+    }
+}
+
+pub async fn build_mix<Q: QobuzTracks>(
     qobuz: &Q,
-    inputs: DailyInputs,
+    inputs: MixInputs,
     prefs: &RecoPrefs,
+    kind: MixKind,
 ) -> Vec<Track> {
     let prefs = prefs.clone().normalized();
     let suggestions = if prefs.use_qobuz_suggestions {
         qobuz
-            .suggest(&inputs.listened_ids, &inputs.analysed, DAILY_COUNT as u32)
+            .suggest(&inputs.listened_ids, &inputs.analysed, MIX_COUNT as u32)
             .await
     } else {
         Vec::new()
     };
-    let exclusions = exclusions(&inputs, prefs.repeat_window.seconds());
+    let exclusions = exclusions(&inputs, kind.repeat_window_secs(&prefs));
 
     let mut retrievers: Vec<Arc<dyn Retriever>> = Vec::new();
     if prefs.use_qobuz_suggestions {
@@ -80,15 +111,15 @@ pub async fn build_daily<Q: QobuzTracks>(
     }
     let engine = Engine::new(retrievers, Box::new(LinearRanker::default()), prefs.diversity());
     let request = Request {
-        seeds: recent_play_seeds(&inputs.listens),
-        count: DAILY_COUNT,
-        per_retriever_limit: DAILY_COUNT * 2,
+        seeds: kind.seeds(&inputs.listens, inputs.now),
+        count: MIX_COUNT,
+        per_retriever_limit: MIX_COUNT * 2,
         max_share: prefs.max_share(),
     };
     let resolver = DailyResolver::new(qobuz, &suggestions, &inputs.listens);
     let results = engine.recommend(&request, &exclusions, &resolver).await;
     log::info!(
-        "[taste] daily: {} suggestions -> {} engine results",
+        "[taste] {kind:?}: {} suggestions -> {} engine results",
         suggestions.len(),
         results.len()
     );
@@ -103,7 +134,7 @@ pub async fn build_daily<Q: QobuzTracks>(
 }
 
 /// `repeat_window_secs == 0` excludes no tracks.
-fn exclusions(inputs: &DailyInputs, repeat_window_secs: i64) -> Exclusions {
+fn exclusions(inputs: &MixInputs, repeat_window_secs: i64) -> Exclusions {
     let artist_keys = inputs
         .blacklisted_artists
         .iter()
@@ -149,6 +180,37 @@ fn recent_play_seeds(listens: &[ListenRow]) -> Vec<Seed> {
             title: Some(row.title.clone()),
             isrc: row.isrc.clone(),
             weight: 1.0 - position as f32 / (2 * COPLAY_SEEDS) as f32,
+        })
+        .collect()
+}
+
+/// The most played distinct tracks since `since`, weighted by play count.
+fn weekly_top_seeds(listens: &[ListenRow], since: i64) -> Vec<Seed> {
+    let mut counts: HashMap<CandidateKey, (u32, &ListenRow)> = HashMap::new();
+    for row in listens {
+        if row.started_at < since || !is_play(row.played_ms, row.duration_ms) {
+            continue;
+        }
+        let entry = counts
+            .entry(name_key(&row.artist, &row.title))
+            .or_insert((0, row));
+        entry.0 += 1;
+    }
+    let mut ranked: Vec<(u32, &ListenRow)> = counts.into_values().collect();
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.started_at.cmp(&a.1.started_at))
+            .then_with(|| a.1.id.cmp(&b.1.id))
+    });
+    let top = ranked.first().map(|(count, _)| *count).unwrap_or(1) as f32;
+    ranked
+        .into_iter()
+        .take(COPLAY_SEEDS)
+        .map(|(count, row)| Seed {
+            artist: row.artist.clone(),
+            title: Some(row.title.clone()),
+            isrc: row.isrc.clone(),
+            weight: count as f32 / top,
         })
         .collect()
 }
@@ -342,8 +404,8 @@ mod tests {
         (listens, catalog)
     }
 
-    fn inputs(listens: Vec<ListenRow>, blacklisted: &[&str]) -> DailyInputs {
-        DailyInputs {
+    fn inputs(listens: Vec<ListenRow>, blacklisted: &[&str]) -> MixInputs {
+        MixInputs {
             listened_ids: vec![1],
             analysed: Vec::new(),
             listens,
@@ -360,11 +422,11 @@ mod tests {
             catalog,
         };
         let prefs = RecoPrefs::default();
-        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
-        assert_eq!(mix.len(), DAILY_COUNT);
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
+        assert_eq!(mix.len(), MIX_COUNT);
         let familiar = mix.iter().filter(|t| t.title.starts_with("Old")).count();
         assert!(familiar > 0, "co-play contributed nothing");
-        let cap = DAILY_COUNT * usize::from(prefs.familiar_percent) / 100;
+        let cap = MIX_COUNT * usize::from(prefs.familiar_percent) / 100;
         assert!(familiar <= cap, "{familiar}");
     }
 
@@ -378,7 +440,7 @@ mod tests {
             suggestions: fresh,
             catalog,
         };
-        let mix = build_daily(&qobuz, inputs(listens, &["NEW 1"]), &RecoPrefs::default()).await;
+        let mix = build_mix(&qobuz, inputs(listens, &["NEW 1"]), &RecoPrefs::default(), MixKind::Daily).await;
         let titles: Vec<&str> = mix.iter().map(|t| t.title.as_str()).collect();
         assert!(!titles.contains(&"Seed song"));
         assert!(!titles.contains(&"Fresh 0"));
@@ -396,7 +458,7 @@ mod tests {
             familiar_percent: 0,
             ..RecoPrefs::default()
         };
-        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
         assert!(mix.iter().all(|t| t.title.starts_with("Fresh")));
     }
 
@@ -411,7 +473,7 @@ mod tests {
             use_qobuz_suggestions: false,
             ..RecoPrefs::default()
         };
-        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
         assert!(!mix.is_empty());
         assert!(mix.iter().all(|t| t.title.starts_with("Old")));
     }
@@ -429,8 +491,59 @@ mod tests {
             repeat_window: super::super::prefs::RepeatWindow::Off,
             ..RecoPrefs::default()
         };
-        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
         assert!(mix.iter().any(|t| t.title == "Seed song"));
+    }
+
+    #[test]
+    fn weekly_repeat_window_is_at_least_a_week_unless_off() {
+        let day = RecoPrefs::default();
+        assert_eq!(MixKind::Weekly.repeat_window_secs(&day), WEEK_SECS);
+        assert_eq!(MixKind::Daily.repeat_window_secs(&day), 24 * 60 * 60);
+        let month = RecoPrefs {
+            repeat_window: super::super::prefs::RepeatWindow::Month,
+            ..RecoPrefs::default()
+        };
+        assert_eq!(MixKind::Weekly.repeat_window_secs(&month), 30 * 24 * 60 * 60);
+        let off = RecoPrefs {
+            repeat_window: super::super::prefs::RepeatWindow::Off,
+            ..RecoPrefs::default()
+        };
+        assert_eq!(MixKind::Weekly.repeat_window_secs(&off), 0);
+    }
+
+    #[test]
+    fn weekly_seeds_rank_by_play_count_within_the_week() {
+        let now_min = NOW / MIN;
+        let listens = vec![
+            listen(1, "A", "once", now_min - 100),
+            listen(2, "B", "twice", now_min - 90),
+            listen(2, "B", "twice", now_min - 80),
+            listen(3, "C", "old favourite", now_min - 8 * 24 * 60),
+            listen(3, "C", "old favourite", now_min - 8 * 24 * 60 + 5),
+            listen(3, "C", "old favourite", now_min - 8 * 24 * 60 + 10),
+        ];
+        let seeds = MixKind::Weekly.seeds(&listens, NOW);
+        let titles: Vec<&str> = seeds.iter().filter_map(|s| s.title.as_deref()).collect();
+        assert_eq!(titles, vec!["twice", "once"]);
+        assert_eq!(seeds[0].weight, 1.0);
+        assert_eq!(seeds[1].weight, 0.5);
+    }
+
+    #[tokio::test]
+    async fn weekly_leaves_out_tracks_played_this_week() {
+        let (mut listens, catalog) = history();
+        let mut fresh = suggestions(60);
+        fresh.insert(0, track(2_000, "Week", "played on monday"));
+        listens.push(listen(2_000, "Week", "played on monday", NOW / MIN - 3 * 24 * 60));
+        let qobuz = FakeQobuz {
+            suggestions: fresh,
+            catalog,
+        };
+        let daily = build_mix(&qobuz, inputs(listens.clone(), &[]), &RecoPrefs::default(), MixKind::Daily).await;
+        let weekly = build_mix(&qobuz, inputs(listens, &[]), &RecoPrefs::default(), MixKind::Weekly).await;
+        assert!(daily.iter().any(|t| t.title == "played on monday"));
+        assert!(!weekly.iter().any(|t| t.title == "played on monday"));
     }
 
     #[tokio::test]
@@ -439,7 +552,7 @@ mod tests {
             suggestions: suggestions(5),
             catalog: Vec::new(),
         };
-        let mix = build_daily(&qobuz, inputs(Vec::new(), &["New 2"]), &RecoPrefs::default()).await;
+        let mix = build_mix(&qobuz, inputs(Vec::new(), &["New 2"]), &RecoPrefs::default(), MixKind::Daily).await;
         let titles: Vec<&str> = mix.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, vec!["Fresh 0", "Fresh 1", "Fresh 3", "Fresh 4"]);
     }

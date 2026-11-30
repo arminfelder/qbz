@@ -7836,8 +7836,8 @@ msgstr "Omitir lo reproducido recientemente"
 msgid "Leave out tracks you played within this time."
 msgstr "Excluye las pistas que reprodujiste en este periodo."
 
-msgid "These settings apply to DailyQ."
-msgstr "Estos ajustes se aplican a DailyQ."
+msgid "These settings apply to DailyQ and WeeklyQ."
+msgstr "Estos ajustes se aplican a DailyQ y WeeklyQ."
 
 msgid "Medium"
 msgstr "Media"
