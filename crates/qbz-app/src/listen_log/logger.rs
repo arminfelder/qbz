@@ -202,6 +202,20 @@ impl ListenLogger {
         self.with_store(|s| s.rows()).await
     }
 
+    /// See [`ListenStore::events_since`].
+    pub async fn events_since(
+        &self,
+        since: i64,
+        limit: u32,
+    ) -> Result<Vec<super::store::ListenRow>, String> {
+        self.with_store(move |s| s.events_since(since, limit)).await
+    }
+
+    /// See [`ListenStore::latest_event_id`].
+    pub async fn latest_event_id(&self) -> Result<Option<i64>, String> {
+        self.with_store(|s| s.latest_event_id()).await
+    }
+
     async fn close(&self, closed: Option<super::tracker::Closed>) {
         if let Some(c) = closed {
             if let Err(e) = self.with_store(move |s| s.close_event(&c)).await {
