@@ -1,0 +1,16 @@
+[package]
+name = "qbz-audio-features"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Content features of a track (tempo, loudness, timbre, chroma, key) for recommendations. Pure DSP, frontend-agnostic (ADR-006)."
+
+[dependencies]
+ebur128 = "0.1"
+log = { workspace = true }
+rustfft = "6.4"
+symphonia = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
