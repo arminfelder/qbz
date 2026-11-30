@@ -5,6 +5,7 @@
 //! app, in `qbzd` and in tests.
 
 pub mod coplay;
+pub mod dailyq;
 pub mod keys;
 pub mod pick;
 pub mod profile;

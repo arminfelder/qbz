@@ -926,24 +926,11 @@ where
                 return Vec::new();
             }
             let analysed = build_tracks_to_analyse(runtime, &seeds).await;
+            if kind == "daily" {
+                return engine_daily(runtime, seeds, analysed).await;
+            }
             let limit = (50usize.saturating_sub(analysed.len())).max(1) as u32;
-            let tracks = match runtime
-                .core()
-                .get_dynamic_suggest_full(&seeds, &analysed, limit)
-                .await
-            {
-                Ok(tracks) if !tracks.is_empty() => tracks,
-                // FALLBACK (Tauri): retry with empty analysis + limit 50.
-                Ok(_) => runtime
-                    .core()
-                    .get_dynamic_suggest(&seeds, 50)
-                    .await
-                    .unwrap_or_default(),
-                Err(e) => {
-                    log::warn!("[qbz-qt] mix '{kind}': dynamic/suggest failed: {e}");
-                    Vec::new()
-                }
-            };
+            let tracks = dynamic_suggest(runtime, &seeds, &analysed, limit).await;
             log::info!(
                 "[qbz-qt] mix '{kind}': {} seeds, {} analysed -> {} tracks",
                 seeds.len(),
@@ -959,6 +946,93 @@ where
         }
         "top" => playlist_tracks(runtime).await,
         _ => Vec::new(),
+    }
+}
+
+/// `/dynamic/suggest` with the analysis payload; on an empty answer, retry
+/// without it at limit 50 (the Tauri fallback). Empty on failure.
+async fn dynamic_suggest<A>(
+    runtime: &Arc<AppRuntime<A>>,
+    seeds: &[u64],
+    analysed: &[TrackToAnalyse],
+    limit: u32,
+) -> Vec<Track>
+where
+    A: FrontendAdapter + Send + Sync + 'static,
+{
+    match runtime
+        .core()
+        .get_dynamic_suggest_full(seeds, analysed, limit)
+        .await
+    {
+        Ok(tracks) if !tracks.is_empty() => tracks,
+        Ok(_) => runtime
+            .core()
+            .get_dynamic_suggest(seeds, 50)
+            .await
+            .unwrap_or_default(),
+        Err(e) => {
+            log::warn!("[qbz-qt] mix: dynamic/suggest failed: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// How far back DailyQ reads the listen log for co-play.
+const DAILY_HISTORY_SECS: i64 = 90 * 24 * 60 * 60;
+
+/// DailyQ through the reco engine (`qbz_app::taste::dailyq`).
+async fn engine_daily<A>(
+    runtime: &Arc<AppRuntime<A>>,
+    seeds: Vec<u64>,
+    analysed: Vec<TrackToAnalyse>,
+) -> Vec<Track>
+where
+    A: FrontendAdapter + Send + Sync + 'static,
+{
+    let now = qbz_app::listen_log::now_unix();
+    let blacklisted_artists = if crate::artist_blacklist::is_enabled() {
+        crate::artist_blacklist::get_all()
+            .into_iter()
+            .map(|artist| artist.artist_name)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let inputs = qbz_app::taste::dailyq::DailyInputs {
+        listened_ids: seeds,
+        analysed,
+        listens: crate::listen_log_qt::rows_since(now - DAILY_HISTORY_SECS).await,
+        blacklisted_artists,
+        now,
+    };
+    let qobuz = CoreQobuz {
+        runtime: Arc::clone(runtime),
+    };
+    qbz_app::taste::dailyq::build_daily(&qobuz, inputs).await
+}
+
+/// The Qobuz calls of the engine DailyQ, over the app runtime.
+struct CoreQobuz<A: FrontendAdapter + Send + Sync + 'static> {
+    runtime: Arc<AppRuntime<A>>,
+}
+
+#[async_trait::async_trait]
+impl<A> qbz_app::taste::dailyq::QobuzTracks for CoreQobuz<A>
+where
+    A: FrontendAdapter + Send + Sync + 'static,
+{
+    async fn suggest(
+        &self,
+        listened_ids: &[u64],
+        analysed: &[TrackToAnalyse],
+        limit: u32,
+    ) -> Vec<Track> {
+        dynamic_suggest(&self.runtime, listened_ids, analysed, limit).await
+    }
+
+    async fn track(&self, id: u64) -> Option<Track> {
+        self.runtime.core().get_track(id).await.ok()
     }
 }
 
