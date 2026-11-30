@@ -1861,12 +1861,25 @@ fn page_query(
     Ok((sql, values, parts.sort))
 }
 
+/// FTS5 MATCH value: every word of three or more characters must occur,
+/// in any column and any order ("maiden number" finds "The Number of the
+/// Beast" by Iron Maiden). The trigram tokenizer cannot match shorter words,
+/// so they are left out; a query made only of short words is matched as one
+/// phrase, as before.
 fn fts_match_value(search: &str) -> Result<Value> {
     if search.chars().count() < 3 {
         return Err(CatalogError::SearchTooShort);
     }
-    let escaped = search.replace('"', "\"\"");
-    Ok(Value::Text(format!("\"{escaped}\"")))
+    let phrase = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
+    let words: Vec<String> = search
+        .split_whitespace()
+        .filter(|word| word.chars().count() >= 3)
+        .map(phrase)
+        .collect();
+    if words.is_empty() {
+        return Ok(Value::Text(phrase(search)));
+    }
+    Ok(Value::Text(words.join(" AND ")))
 }
 
 fn effective_sort(descriptor: &QueryDescriptor) -> TrackSort {

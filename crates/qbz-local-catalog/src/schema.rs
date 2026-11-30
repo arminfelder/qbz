@@ -13,7 +13,7 @@ use crate::{CatalogError, Result};
 // authoritative remote cache has not changed. User caches remain untouched.
 // Version 8 distinguishes server album IDs from internal text-fallback groups.
 // Rebuild album cards and artist counts without dropping orphan remote tracks.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 pub const APPLICATION_ID: i64 = 0x5142_5A43; // "QBZC"
 
 pub(crate) fn configure(conn: &Connection) -> Result<()> {
@@ -379,27 +379,28 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
     title,
     album,
     artist,
+    album_artist,
     credits,
     content='tracks',
     content_rowid='catalog_id',
-    tokenize='trigram case_sensitive 0'
+    tokenize='trigram case_sensitive 0 remove_diacritics 1'
 );
 
 CREATE TRIGGER IF NOT EXISTS tracks_fts_insert AFTER INSERT ON tracks BEGIN
-    INSERT INTO tracks_fts(rowid, title, album, artist, credits)
-    VALUES (new.catalog_id, new.title, new.album, new.artist, new.credits);
+    INSERT INTO tracks_fts(rowid, title, album, artist, album_artist, credits)
+    VALUES (new.catalog_id, new.title, new.album, new.artist, new.album_artist, new.credits);
 END;
 
 CREATE TRIGGER IF NOT EXISTS tracks_fts_delete AFTER DELETE ON tracks BEGIN
-    INSERT INTO tracks_fts(tracks_fts, rowid, title, album, artist, credits)
-    VALUES ('delete', old.catalog_id, old.title, old.album, old.artist, old.credits);
+    INSERT INTO tracks_fts(tracks_fts, rowid, title, album, artist, album_artist, credits)
+    VALUES ('delete', old.catalog_id, old.title, old.album, old.artist, old.album_artist, old.credits);
 END;
 
 CREATE TRIGGER IF NOT EXISTS tracks_fts_update AFTER UPDATE ON tracks BEGIN
-    INSERT INTO tracks_fts(tracks_fts, rowid, title, album, artist, credits)
-    VALUES ('delete', old.catalog_id, old.title, old.album, old.artist, old.credits);
-    INSERT INTO tracks_fts(rowid, title, album, artist, credits)
-    VALUES (new.catalog_id, new.title, new.album, new.artist, new.credits);
+    INSERT INTO tracks_fts(tracks_fts, rowid, title, album, artist, album_artist, credits)
+    VALUES ('delete', old.catalog_id, old.title, old.album, old.artist, old.album_artist, old.credits);
+    INSERT INTO tracks_fts(rowid, title, album, artist, album_artist, credits)
+    VALUES (new.catalog_id, new.title, new.album, new.artist, new.album_artist, new.credits);
 END;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS albums_fts USING fts5(
@@ -408,7 +409,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS albums_fts USING fts5(
     all_artists,
     content='albums_materialized',
     content_rowid='edition_id',
-    tokenize='trigram case_sensitive 0'
+    tokenize='trigram case_sensitive 0 remove_diacritics 1'
 );
 
 CREATE TRIGGER IF NOT EXISTS albums_fts_insert AFTER INSERT ON albums_materialized BEGIN
@@ -431,6 +432,6 @@ END;
 CREATE VIRTUAL TABLE IF NOT EXISTS artists_fts USING fts5(
     artist_key UNINDEXED,
     display_name,
-    tokenize='trigram case_sensitive 0'
+    tokenize='trigram case_sensitive 0 remove_diacritics 1'
 );
 "#;
