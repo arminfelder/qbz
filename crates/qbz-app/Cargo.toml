@@ -13,6 +13,7 @@ qbz-core = { path = "../qbz-core" }
 qbz-qobuz = { path = "../qbz-qobuz" }
 qbz-credentials = { path = "../qbz-credentials" }
 qbz-offline-cache = { path = "../qbz-offline-cache" }
+qbz-text-utils = { path = "../qbz-text-utils" }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
