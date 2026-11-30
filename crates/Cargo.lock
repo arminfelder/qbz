@@ -3954,6 +3954,7 @@ dependencies = [
  "qbz-offline-cache",
  "qbz-player",
  "qbz-qobuz",
+ "qbz-text-utils",
  "rand 0.10.2",
  "reqwest",
  "rusqlite",
@@ -4216,6 +4217,7 @@ name = "qbz-local-catalog"
 version = "0.1.0"
 dependencies = [
  "log",
+ "qbz-text-utils",
  "rusqlite",
  "rustix 1.1.4",
  "serde",
