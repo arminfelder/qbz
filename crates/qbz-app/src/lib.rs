@@ -9,6 +9,7 @@ pub mod playback_driver;
 pub mod qconnect_identity;
 pub mod runtime;
 pub mod scrobble_timing;
+pub mod search_rank;
 pub mod session_persist;
 pub mod session_store;
 pub mod subscription_lifecycle;
