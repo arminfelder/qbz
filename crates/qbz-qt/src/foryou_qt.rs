@@ -994,10 +994,20 @@ where
     } else {
         Vec::new()
     };
+    let listens = crate::listen_log_qt::rows_since(now - MIX_HISTORY_SECS).await;
+    let user_dir = crate::sidebar_qt::user_dir();
+    let ranker = {
+        let (dir, listens) = (user_dir.clone(), listens.clone());
+        tokio::task::spawn_blocking(move || {
+            qbz_app::taste::impressions::mix_ranker(dir.as_deref(), &listens, now)
+        })
+        .await
+        .unwrap_or_else(|_| qbz_app::taste::impressions::prior_ranker())
+    };
     let inputs = qbz_app::taste::dailyq::MixInputs {
         listened_ids: seeds,
         analysed,
-        listens: crate::listen_log_qt::rows_since(now - MIX_HISTORY_SECS).await,
+        listens,
         blacklisted_artists,
         now,
     };
@@ -1005,11 +1015,27 @@ where
         runtime: Arc::clone(runtime),
     };
     let prefs = crate::reco_prefs_qt::load();
-    let tracks = qbz_app::taste::dailyq::build_mix(&qobuz, inputs, &prefs, kind).await;
-    if !prefs.smooth_transitions {
-        return tracks;
+    let result = qbz_app::taste::dailyq::build_mix(&qobuz, inputs, &prefs, kind, ranker).await;
+    if let Some(dir) = user_dir {
+        let mix_kind = match kind {
+            qbz_app::taste::dailyq::MixKind::Daily => "daily",
+            qbz_app::taste::dailyq::MixKind::Weekly => "weekly",
+        };
+        let impressions = result.impressions;
+        crate::spawn(async move {
+            let written = tokio::task::spawn_blocking(move || {
+                qbz_app::taste::impressions::record_for_user(&dir, mix_kind, &impressions, now)
+            })
+            .await;
+            if let Ok(Err(e)) = written {
+                log::warn!("[taste] impressions not recorded: {e}");
+            }
+        });
     }
-    crate::audio_analysis_qt::smooth_tracks(tracks).await
+    if !prefs.smooth_transitions {
+        return result.tracks;
+    }
+    crate::audio_analysis_qt::smooth_tracks(result.tracks).await
 }
 
 /// The Qobuz calls of the engine mixes, over the app runtime.
