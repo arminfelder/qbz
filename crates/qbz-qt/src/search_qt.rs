@@ -872,6 +872,24 @@ static CURRENT_SEL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32:
 fn next_cort_version() -> u64 {
     CORT_VERSION.fetch_add(1, Ordering::SeqCst) + 1
 }
+
+/// Start a live query: its version, taken in keystroke order on the GUI
+/// thread before the task is spawned.
+pub fn begin_live() -> u64 {
+    next_cort_version()
+}
+
+/// The snapshots that Enter and clicks act on. Written only on the Qt GUI
+/// thread, inside the same closure that publishes the payload, and only
+/// while `version` is current: what is on screen is what gets activated.
+fn set_snapshots(version: u64, data: CortinillaData, local_rows: Vec<qbz_library::LocalTrack>) -> bool {
+    if !is_current_cort_version(version) {
+        return false;
+    }
+    *LAST_CORT.lock().unwrap_or_else(|e| e.into_inner()) = Some(data);
+    *LAST_CORT_LOCAL.lock().unwrap_or_else(|e| e.into_inner()) = local_rows;
+    true
+}
 fn is_current_cort_version(v: u64) -> bool {
     CORT_VERSION.load(Ordering::SeqCst) == v
 }
@@ -924,11 +942,12 @@ fn set_selected(index: i32, scroll_y: f64) {
 /// `cortinillaLoading` has exactly ONE owner in the synchronous half and is
 /// written exactly once more at the publish. Never in both halves for the
 /// same keystroke.
-pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
+/// `version` comes from [`begin_live`], called by the dispatcher before the
+/// spawn.
+pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str, version: u64) {
     let q = query.trim().to_string();
     if q.chars().count() < 2 {
         set_cortinilla_open(false);
-        next_cort_version();
         return;
     }
     if !is_enabled() {
@@ -936,7 +955,6 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
         // to the full results page on a 300 ms debounce instead of showing a
         // dropdown. Returning here made the kill switch remove a capability
         // rather than exchange it — typing did nothing at all until Enter.
-        let version = next_cort_version();
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         if !is_current_cort_version(version) {
             return;
@@ -944,9 +962,11 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
         submit(runtime, &q, None).await;
         return;
     }
+    if !is_current_cort_version(version) {
+        return;
+    }
     set_selected(-1, 0.0);
     set_cortinilla_open(true);
-    let version = next_cort_version();
     // Offline OR an unauthenticated session widens the on-device caps: with
     // no Qobuz half the dropdown IS the local library, so a compact 3/2/3
     // block would waste the panel. Read on the synchronous side, before the
@@ -963,13 +983,18 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
     // cached rows and `loading = false` go out in the SAME ui() closure, so
     // the skeleton never appears; on a miss the skeleton is raised. It is
     // written once more at the publish, and nowhere else.
-    let shown: Option<CortinillaData> = crate::search_cache_qt::get(&q);
-    match &shown {
+    let cached = crate::search_cache_qt::get(&q);
+    let shown: Option<CortinillaData> = cached.as_ref().map(|c| c.data.clone());
+    match cached {
         Some(cached) => {
-            let json = serde_json::to_string(cached).unwrap_or_else(|_| "{}".into());
+            let json = serde_json::to_string(&cached.data).unwrap_or_else(|_| "{}".into());
             crate::search_bridge::ui(move |mut b| {
-                b.as_mut().set_cortinilla_json(QString::from(json.as_str()));
-                b.as_mut().set_cortinilla_loading(false);
+                // The snapshots follow the instant paint, so Enter or a click
+                // on a cached row acts on that row, not on the last query.
+                if set_snapshots(version, cached.data, cached.local_rows) {
+                    b.as_mut().set_cortinilla_json(QString::from(json.as_str()));
+                    b.as_mut().set_cortinilla_loading(false);
+                }
             });
         }
         None => {
@@ -1024,10 +1049,6 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
     // append re-runs assign_flat_indices so their rows get contiguous flat
     // indices after the Qobuz ones.
     crate::search_local::append_local_sections(&mut data, &local_rows, caps, &q);
-    // The RAW rows, kept in lockstep with the payload: the click router plays
-    // the concrete LocalTrack from this snapshot rather than re-resolving an
-    // id, because local artist rows have no id at all.
-    *LAST_CORT_LOCAL.lock().unwrap_or_else(|e| e.into_inner()) = local_rows;
     // Artwork: disk hits inline; misses download in the background and
     // republish the SAME payload (version-guarded).
     let mut urls: Vec<(String, &mut String)> = Vec::new();
@@ -1040,12 +1061,11 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
         }
     }
     let missing = attach_urls(urls);
-    *LAST_CORT.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.clone());
     // WRITE POINT 1 of exactly two — AFTER pass-1 artwork resolution. Writing
     // any earlier caches rows with empty art_path, and the QML draws art_path
     // only: a hit would paint cover-less rows AND the gate below would fire on
     // every hit, which is the repaint this whole thing exists to avoid.
-    crate::search_cache_qt::put(&q, &data);
+    crate::search_cache_qt::put(&q, &data, &local_rows);
     // THE EQUALITY GATE. If the instant paint already showed this exact
     // payload, there is nothing to repaint — and NOT repainting is the whole
     // difference between this and the version that glitched. `loading` is
@@ -1054,10 +1074,15 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
     if unchanged {
         log::debug!("[qbz-qt] cortinilla: fresh payload == instant paint, no repaint");
     }
+    // The RAW local rows go with the payload: the click router plays the
+    // concrete LocalTrack from the snapshot rather than re-resolving an id,
+    // because local artist rows have no id at all.
+    let published = data.clone();
+    let art_rows = local_rows.clone();
     crate::search_bridge::ui(move |mut b| {
-        if is_current_cort_version(version) {
-            if !unchanged {
-                let json = serde_json::to_string(&data).unwrap_or_else(|_| "{}".into());
+        let json = (!unchanged).then(|| serde_json::to_string(&published).unwrap_or_else(|_| "{}".into()));
+        if set_snapshots(version, published, local_rows) {
+            if let Some(json) = json {
                 b.as_mut().set_cortinilla_json(QString::from(json.as_str()));
             }
             b.as_mut().set_cortinilla_loading(false);
@@ -1072,7 +1097,7 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
             if !is_current_cort_version(version) {
                 return;
             }
-            let mut data = LAST_CORT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let mut data = Some(data);
             if let Some(data) = &mut data {
                 let mut urls: Vec<(String, &mut String)> = Vec::new();
                 if let Some(top) = &mut data.top {
@@ -1088,12 +1113,13 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str) {
                 // covers. Without this the NEXT hit would instant-paint the
                 // pass-1 payload, whose art_paths differ from the settled
                 // ones, and the gate would fire a repaint forever.
-                crate::search_cache_qt::put(&q_art, data);
+                crate::search_cache_qt::put(&q_art, data, &art_rows);
                 let data = data.clone();
-                *LAST_CORT.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.clone());
                 crate::search_bridge::ui(move |mut b| {
                     let json = serde_json::to_string(&data).unwrap_or_else(|_| "{}".into());
-                    b.as_mut().set_cortinilla_json(QString::from(json.as_str()));
+                    if set_snapshots(version, data, art_rows) {
+                        b.as_mut().set_cortinilla_json(QString::from(json.as_str()));
+                    }
                 });
             }
         });
@@ -3097,6 +3123,25 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn payload(query: &str) -> CortinillaData {
+        CortinillaData {
+            query: query.into(),
+            top: None,
+            sections: Vec::new(),
+        }
+    }
+
+    /// One test: the version counter and the snapshots are process-global.
+    #[test]
+    fn only_the_current_version_writes_the_click_snapshots() {
+        let older = begin_live();
+        let newer = begin_live();
+        assert!(set_snapshots(newer, payload("newer"), Vec::new()));
+        assert!(!set_snapshots(older, payload("older"), Vec::new()));
+        let shown = LAST_CORT.lock().unwrap().clone().map(|d| d.query);
+        assert_eq!(shown.as_deref(), Some("newer"));
+    }
 
     #[test]
     fn duplicated_top_result_adopts_the_visible_canonical_row() {
