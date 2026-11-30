@@ -2105,6 +2105,17 @@ fn plex_cache_search_tracks_page_in(
     plex_cache_search_tracks_page_filtered_in(conn, query, offset, limit, sort, &[], false, &[])
 }
 
+/// Substring pattern for `LIKE ? ESCAPE '\'`. The user text matches literally.
+/// Keep plain `LIKE` on both sides: SQLite `lower()` folds ASCII only, so a
+/// Rust-lowercased needle never matches a non-ASCII capital such as "É".
+fn contains_like_pattern(input: &str) -> String {
+    let escaped = input
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
 fn plex_cache_search_tracks_page_filtered_in(
     conn: &Connection,
     query: &str,
@@ -2134,7 +2145,7 @@ fn plex_cache_search_tracks_page_filtered_in(
         other_formats,
         quality_tiers,
     );
-    let needle = format!("%{}%", query.to_lowercase());
+    let needle = contains_like_pattern(query.trim());
     let mut stmt = conn
         .prepare(&format!(
             "SELECT rating_key, title, artist, album, duration_ms, container, bit_depth,
@@ -2163,9 +2174,9 @@ fn plex_cache_search_tracks_page_filtered_in(
                     END AS sort_album
              FROM plex_cache_tracks
              WHERE (?1 = '' OR
-                   lower(title) LIKE ?2 OR
-                   lower(COALESCE(artist, '')) LIKE ?2 OR
-                   lower(COALESCE(album, '')) LIKE ?2) \
+                   title LIKE ?2 ESCAPE '\\' OR
+                   COALESCE(artist, '') LIKE ?2 ESCAPE '\\' OR
+                   COALESCE(album, '') LIKE ?2 ESCAPE '\\') \
              {media_filter}
              ORDER BY {order}
              LIMIT ?3 OFFSET ?4"
@@ -3761,6 +3772,52 @@ mod tests {
         assert_eq!(year[0].rating_key, "1");
         assert_eq!(year[0].year, Some(2020));
         assert_eq!(year[1].year, None);
+    }
+
+    fn plex_search_keys(conn: &Connection, query: &str) -> Vec<String> {
+        let mut keys: Vec<String> = plex_cache_search_tracks_page_in(conn, query, 0, 50, "title-asc")
+            .unwrap()
+            .into_iter()
+            .map(|t| t.rating_key)
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    #[test]
+    fn plex_search_finds_non_ascii_capital_by_exact_text() {
+        let conn = search_db(2);
+        conn.execute("UPDATE plex_cache_tracks SET title = 'Élan' WHERE rating_key = '1'", [])
+            .unwrap();
+        assert_eq!(plex_search_keys(&conn, "Élan"), vec!["1"]);
+        assert_eq!(plex_search_keys(&conn, "lan"), vec!["1"]);
+    }
+
+    #[test]
+    fn plex_search_is_still_ascii_case_insensitive() {
+        let conn = search_db(2);
+        conn.execute("UPDATE plex_cache_tracks SET title = 'Hello' WHERE rating_key = '1'", [])
+            .unwrap();
+        assert_eq!(plex_search_keys(&conn, "hELLo"), vec!["1"]);
+    }
+
+    #[test]
+    fn plex_search_treats_like_metacharacters_literally() {
+        let conn = search_db(3);
+        conn.execute("UPDATE plex_cache_tracks SET title = '100% Pure' WHERE rating_key = '1'", [])
+            .unwrap();
+        conn.execute("UPDATE plex_cache_tracks SET title = 'a_b' WHERE rating_key = '2'", [])
+            .unwrap();
+        conn.execute("UPDATE plex_cache_tracks SET title = 'axb' WHERE rating_key = '3'", [])
+            .unwrap();
+        assert_eq!(plex_search_keys(&conn, "100%"), vec!["1"]);
+        assert_eq!(plex_search_keys(&conn, "a_b"), vec!["2"]);
+    }
+
+    #[test]
+    fn plex_search_ignores_surrounding_whitespace() {
+        let conn = search_db(2);
+        assert_eq!(plex_search_keys(&conn, "  Track 00001  "), vec!["2"]);
     }
 
     #[test]

@@ -1079,6 +1079,15 @@ pub fn search_page(
     search_page_filtered(conn, source, needle, offset, limit, sort, &[], false, &[])
 }
 
+/// Substring pattern for `LIKE ? ESCAPE '\'`. The user text matches literally.
+fn contains_like_pattern(input: &str) -> String {
+    let escaped = input
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
 pub fn search_page_filtered(
     conn: &Connection,
     source: RemoteSource,
@@ -1090,7 +1099,7 @@ pub fn search_page_filtered(
     other_formats: bool,
     quality_tiers: &[String],
 ) -> Result<Vec<CachedTrack>> {
-    let like = format!("%{}%", needle.trim());
+    let like = contains_like_pattern(needle.trim());
     let order = match sort {
         "title-asc" => "title COLLATE NOCASE, artist COLLATE NOCASE, id",
         "title-desc" => "title COLLATE NOCASE DESC, artist COLLATE NOCASE, id",
@@ -1113,8 +1122,9 @@ pub fn search_page_filtered(
     );
     let mut stmt = conn
         .prepare(&format!(
-            "{SELECT} WHERE source = ?1 AND (?2 = '' OR title LIKE ?3 OR artist LIKE ?3 \
-             OR album LIKE ?3 OR album_artist LIKE ?3) {media_filter} \
+            "{SELECT} WHERE source = ?1 AND (?2 = '' OR title LIKE ?3 ESCAPE '\\' \
+             OR artist LIKE ?3 ESCAPE '\\' OR album LIKE ?3 ESCAPE '\\' \
+             OR album_artist LIKE ?3 ESCAPE '\\') {media_filter} \
              ORDER BY {order} LIMIT ?4 OFFSET ?5"
         ))
         .map_err(map_err("prepare search"))?;
@@ -1314,6 +1324,45 @@ mod tests {
             sample_rate_hz: Some(96000),
             ..Default::default()
         }
+    }
+
+    fn search_titles(c: &Connection, needle: &str) -> Vec<String> {
+        let mut out: Vec<String> = search_page_filtered(
+            c,
+            RemoteSource::Subsonic,
+            needle,
+            0,
+            50,
+            "title-asc",
+            &[],
+            false,
+            &[],
+        )
+        .unwrap()
+        .into_iter()
+        .map(|t| t.title)
+        .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn search_treats_like_metacharacters_literally() {
+        let mut c = db();
+        let titles = ["100% Pure", "1000 Nights", "a_b", "axb"];
+        let rows: Vec<CachedTrack> = titles
+            .iter()
+            .enumerate()
+            .map(|(i, title)| {
+                let mut row = track(&format!("i{i}"), "Album", Some(1), Some(i as u32 + 1));
+                row.title = title.to_string();
+                row
+            })
+            .collect();
+        save_tracks(&mut c, RemoteSource::Subsonic, &rows).unwrap();
+        assert_eq!(search_titles(&c, "100%"), vec!["100% Pure"]);
+        assert_eq!(search_titles(&c, "a_b"), vec!["a_b"]);
+        assert_eq!(search_titles(&c, "nights"), vec!["1000 Nights"]);
     }
 
     // ── Identity ───────────────────────────────────────────────────────────

@@ -2743,7 +2743,7 @@ impl LibraryDatabase {
 
         let search_pattern = search.unwrap_or("").trim();
         let has_search: i64 = if search_pattern.is_empty() { 0 } else { 1 };
-        let search_like = format!("%{}%", search_pattern);
+        let search_like = contains_like_pattern(search_pattern);
 
         // When Plex is attached, the plex_aggregated CTE is appended
         // and the filtered set is built from the UNION of local + plex.
@@ -2977,7 +2977,7 @@ impl LibraryDatabase {
             ){plex_cte}{remote_cte},
             filtered AS (
                 SELECT * FROM ({unioned_clause})
-                WHERE ?1 = 0 OR (title LIKE ?2 OR artist LIKE ?2)
+                WHERE ?1 = 0 OR (title LIKE ?2 ESCAPE '\' OR artist LIKE ?2 ESCAPE '\')
             )
             SELECT
                 group_key, title, artist, all_artists, year, catalog_number,
@@ -3127,7 +3127,7 @@ impl LibraryDatabase {
         let group_key_expr = crate::album_grouping::group_key_sql_expression(group_mode);
         let search_pattern = search.unwrap_or("").trim();
         let has_search: i64 = if search_pattern.is_empty() { 0 } else { 1 };
-        let search_like = format!("%{}%", search_pattern);
+        let search_like = contains_like_pattern(search_pattern);
 
         let plex_cte = if plex_attached {
             r#",
@@ -3213,7 +3213,7 @@ impl LibraryDatabase {
             ){plex_cte}{remote_cte}
             SELECT COUNT(*)
             FROM ({unioned_clause})
-            WHERE ?1 = 0 OR (title LIKE ?2 OR artist LIKE ?2)
+            WHERE ?1 = 0 OR (title LIKE ?2 ESCAPE '\' OR artist LIKE ?2 ESCAPE '\')
             "#,
             group_key = group_key_expr,
             source_filter = source_filter,
@@ -3731,7 +3731,7 @@ impl LibraryDatabase {
         include_qobuz_downloads: bool,
         exclude_network_folders: bool,
     ) -> Result<Vec<LocalTrack>, LibraryError> {
-        let pattern = format!("%{}%", query);
+        let pattern = contains_like_pattern(query);
 
         let source_filter = if include_qobuz_downloads {
             ""
@@ -3762,7 +3762,7 @@ impl LibraryDatabase {
         // for several seconds per pass.
         let sql = format!(
             "SELECT {} FROM local_tracks \
-             WHERE (title LIKE ?1 OR artist LIKE ?1 OR album LIKE ?1) \
+             WHERE (title LIKE ?1 ESCAPE '\\' OR artist LIKE ?1 ESCAPE '\\' OR album LIKE ?1 ESCAPE '\\') \
              {} {} \
              ORDER BY album COLLATE NOCASE, \
                       COALESCE(album_artist, artist) COLLATE NOCASE, \
@@ -3832,7 +3832,7 @@ impl LibraryDatabase {
         quality_tiers: &[String],
         source_buckets: &[String],
     ) -> Result<Vec<LocalTrack>, LibraryError> {
-        let pattern = format!("%{}%", query);
+        let pattern = contains_like_pattern(query);
         let source_filter = if include_qobuz_downloads {
             ""
         } else {
@@ -3899,7 +3899,7 @@ impl LibraryDatabase {
         };
         let sql = format!(
             "SELECT {} FROM local_tracks \
-             WHERE (title LIKE ?1 OR artist LIKE ?1 OR album LIKE ?1) \
+             WHERE (title LIKE ?1 ESCAPE '\\' OR artist LIKE ?1 ESCAPE '\\' OR album LIKE ?1 ESCAPE '\\') \
              {} {} {} {} \
              ORDER BY {} \
              LIMIT ?2 OFFSET ?3",
@@ -4185,6 +4185,11 @@ fn escape_like_pattern(input: &str) -> String {
         .replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_")
+}
+
+/// Substring pattern for `LIKE ? ESCAPE '\'`. The user text matches literally.
+fn contains_like_pattern(input: &str) -> String {
+    format!("%{}%", escape_like_pattern(input))
 }
 
 /// Library statistics
@@ -7155,6 +7160,73 @@ impl LibraryDatabase {
 
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| LibraryError::Database(format!("Failed to collect formats: {}", e)))
+    }
+}
+
+#[cfg(test)]
+mod like_escape_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    fn db_with_titles(titles: &[&str]) -> (TempDir, LibraryDatabase) {
+        let tmp = TempDir::new().unwrap();
+        let db = LibraryDatabase::open(&tmp.path().join("library.db")).unwrap();
+        for (i, title) in titles.iter().enumerate() {
+            let path = format!("/music/{i}.flac");
+            let track = LocalTrack {
+                file_path: path.clone(),
+                title: title.to_string(),
+                artist: "Artist".to_string(),
+                album: "Album".to_string(),
+                album_group_key: path,
+                album_group_title: "Album".to_string(),
+                ..Default::default()
+            };
+            db.insert_track(&track).unwrap();
+        }
+        (tmp, db)
+    }
+
+    fn titles(tracks: &[LocalTrack]) -> Vec<String> {
+        let mut out: Vec<String> = tracks.iter().map(|t| t.title.clone()).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn percent_in_query_matches_literally() {
+        let (_tmp, db) = db_with_titles(&["100% Pure", "1000 Nights"]);
+        let found = db.search("100%", 0).unwrap();
+        assert_eq!(titles(&found), vec!["100% Pure"]);
+        let paged = db
+            .search_with_filter_page("100%", 0, 10, true, false, "default")
+            .unwrap();
+        assert_eq!(titles(&paged), vec!["100% Pure"]);
+    }
+
+    #[test]
+    fn underscore_in_query_matches_literally() {
+        let (_tmp, db) = db_with_titles(&["a_b", "axb"]);
+        let found = db.search("a_b", 0).unwrap();
+        assert_eq!(titles(&found), vec!["a_b"]);
+        let paged = db
+            .search_with_filter_page("a_b", 0, 10, true, false, "default")
+            .unwrap();
+        assert_eq!(titles(&paged), vec!["a_b"]);
+    }
+
+    #[test]
+    fn backslash_in_query_matches_literally() {
+        let (_tmp, db) = db_with_titles(&["back\\slash", "backslash"]);
+        let found = db.search("k\\s", 0).unwrap();
+        assert_eq!(titles(&found), vec!["back\\slash"]);
+    }
+
+    #[test]
+    fn plain_substring_search_still_matches() {
+        let (_tmp, db) = db_with_titles(&["Number of the Beast", "Other"]);
+        let found = db.search("number", 0).unwrap();
+        assert_eq!(titles(&found), vec!["Number of the Beast"]);
     }
 }
 
