@@ -40,10 +40,11 @@
 //!   from the cached rails on the click. What is NOT ported is Slint's
 //!   retained per-rail overflow, so the freed slot backfills on the next
 //!   refresh rather than instantly.
-//! - The artist BLACKLIST store is still not consulted here (the reco
-//!   dismissal store is a different one); the exclusion set is followed
-//!   artists + dismissals.
+//! - The artist blacklist applies: blacklisted artists join the exclusion
+//!   set, and album and top-artist cards are filtered when they are painted
+//!   (see [`album_cards`]), so a cached results blob is filtered too.
 //! - `LocalHistory.known_artist_ids` comes from the user's followed artists
+//!   minus dismissed and blacklisted ones (see [`split_artist_sets`])
 //!   (the port has no local `reco` play-vector store); it seeds the "Deep cuts
 //!   from artists you know" row exactly as the reference does with its larger
 //!   played-or-favorited set.
@@ -143,6 +144,56 @@ fn card_from_track(t: &TrackReco) -> HomeCard {
         art_url: t.artwork_url.clone(),
         ..HomeCard::default()
     }
+}
+
+/// Album cards without blacklisted albums or albums by blacklisted artists.
+fn album_cards(albums: &[AlbumReco]) -> Vec<HomeCard> {
+    albums
+        .iter()
+        .filter(|a| !crate::artist_blacklist::card_blacklisted(&a.qobuz_album_id, &a.artist_id))
+        .map(card_from_album)
+        .collect()
+}
+
+/// Artist cards without blacklisted artists.
+fn artist_cards(artists: &[ArtistReco]) -> Vec<HomeCard> {
+    artists
+        .iter()
+        .filter(|a| !crate::artist_blacklist::is_blacklisted(a.qobuz_artist_id))
+        .map(card_from_artist)
+        .collect()
+}
+
+/// Returns `(known, excluded)`.
+/// `known` seeds "Deep cuts from artists you know", so it must not contain an
+/// artist the user dismissed or blacklisted.
+/// `excluded` keeps followed, dismissed and blacklisted artists out of the
+/// recommended-artist rails.
+fn split_artist_sets(
+    followed: &HashSet<u64>,
+    dismissed: &HashSet<u64>,
+    blacklisted: &HashSet<u64>,
+) -> (HashSet<u64>, HashSet<u64>) {
+    let known = followed
+        .iter()
+        .filter(|id| !dismissed.contains(id) && !blacklisted.contains(id))
+        .copied()
+        .collect();
+    let excluded = followed
+        .iter()
+        .chain(dismissed)
+        .chain(blacklisted)
+        .copied()
+        .collect();
+    (known, excluded)
+}
+
+/// Empty when the blacklist feature is off.
+fn blacklisted_artist_ids() -> HashSet<u64> {
+    if !crate::artist_blacklist::is_enabled() {
+        return HashSet::new();
+    }
+    crate::artist_blacklist::ids_snapshot()
 }
 
 fn section(id: &str, title: String, kind: &str, items: Vec<HomeCard>) -> Option<HomeSection> {
@@ -649,8 +700,8 @@ fn apply_artist_rails(
     let (common, recent) =
         compose_artist_rails(common_pool, recent_pool, excluded, ARTIST_DISPLAY_CAP);
     mutate(|r| {
-        r.rec_artists_common = common.visible.iter().map(card_from_artist).collect();
-        r.rec_artists_recent = recent.visible.iter().map(card_from_artist).collect();
+        r.rec_artists_common = artist_cards(&common.visible);
+        r.rec_artists_recent = artist_cards(&recent.visible);
     });
     publish_snapshot(true);
 }
@@ -699,14 +750,13 @@ async fn run(force: bool) {
         None
     };
 
-    // The exclusion set is followed artists PLUS the reco dismissals. The
-    // dismissals half was missing: "Not interested" wrote the store, toasted,
-    // and NOTHING ever read `reco_dismiss_qt::ids_snapshot()` — the artist came
-    // back on the very next rebuild (owner, 2026-08-16). It is the exclusion
-    // set, not a post-filter, so the composition choke point can backfill the
-    // freed slot from the pool instead of leaving a hole.
-    let mut followed = followed_artist_ids().await;
-    followed.extend(crate::reco_dismiss_qt::ids_snapshot());
+    // Exclusions go into the composition set, not a post-filter, so the
+    // composition step can backfill the freed slot from the pool.
+    let (known_artists, excluded) = split_artist_sets(
+        &followed_artist_ids().await,
+        &crate::reco_dismiss_qt::ids_snapshot(),
+        &blacklisted_artist_ids(),
+    );
     let catalog = crate::external_reco_qt::CoreRecoCatalog {
         runtime: crate::app(),
     };
@@ -730,7 +780,7 @@ async fn run(force: bool) {
         catalog: &catalog,
         cache: cache.as_ref(),
         local: LocalHistory {
-            known_artist_ids: followed.clone(),
+            known_artist_ids: known_artists,
             ..Default::default()
         },
         rotation_seed: crate::external_reco_qt::rotation_seed(),
@@ -761,7 +811,7 @@ async fn run(force: bool) {
         });
         if let Some(json) = cached {
             if let Ok(result) = serde_json::from_str::<ExternalCarousels>(&json) {
-                apply_all(result, &followed);
+                apply_all(result, &excluded);
                 build_and_apply_weeklies(&inputs).await;
                 return;
             }
@@ -782,8 +832,8 @@ async fn run(force: bool) {
             g.top_artists = artists.clone();
         }
         mutate(|r| {
-            r.top_albums = albums.iter().map(card_from_album).collect();
-            r.top_artists = artists.iter().map(card_from_artist).collect();
+            r.top_albums = album_cards(&albums);
+            r.top_artists = artist_cards(&artists);
         });
         publish_snapshot(true);
     } else {
@@ -798,14 +848,14 @@ async fn run(force: bool) {
                 g.rec_artists_common = common_pool.clone();
                 g.rec_artists_recent = recent_pool.clone();
             }
-            apply_artist_rails(common_pool, recent_pool, &followed);
+            apply_artist_rails(common_pool, recent_pool, &excluded);
         };
         let b_albums = async {
             let r = build_rec_albums(&inputs, &history).await;
             if let Ok(mut g) = col.lock() {
                 g.rec_albums = r.clone();
             }
-            mutate(|rows| rows.rec_albums = r.iter().map(card_from_album).collect());
+            mutate(|rows| rows.rec_albums = album_cards(&r));
             publish_snapshot(true);
         };
         let b_fresh = async {
@@ -813,7 +863,7 @@ async fn run(force: bool) {
             if let Ok(mut g) = col.lock() {
                 g.fresh_releases = r.clone();
             }
-            mutate(|rows| rows.fresh_releases = r.iter().map(card_from_album).collect());
+            mutate(|rows| rows.fresh_releases = album_cards(&r));
             publish_snapshot(true);
         };
         let b_explore = async {
@@ -837,7 +887,7 @@ async fn run(force: bool) {
             if let Ok(mut g) = col.lock() {
                 g.deep_cut_albums = r.clone();
             }
-            mutate(|rows| rows.deep_cut_albums = r.iter().map(card_from_album).collect());
+            mutate(|rows| rows.deep_cut_albums = album_cards(&r));
             publish_snapshot(true);
         };
         tokio::join!(b_artists, b_albums, b_fresh, b_explore, b_jams, b_deep);
@@ -876,11 +926,11 @@ async fn run(force: bool) {
 /// Paint the NON-weekly rows from a cached blob (see `run`).
 fn apply_all(r: ExternalCarousels, excluded: &HashSet<u64>) {
     mutate(|rows| {
-        rows.rec_albums = r.rec_albums.iter().map(card_from_album).collect();
-        rows.fresh_releases = r.fresh_releases.iter().map(card_from_album).collect();
-        rows.deep_cut_albums = r.deep_cut_albums.iter().map(card_from_album).collect();
-        rows.top_albums = r.top_albums.iter().map(card_from_album).collect();
-        rows.top_artists = r.top_artists.iter().map(card_from_artist).collect();
+        rows.rec_albums = album_cards(&r.rec_albums);
+        rows.fresh_releases = album_cards(&r.fresh_releases);
+        rows.deep_cut_albums = album_cards(&r.deep_cut_albums);
+        rows.top_albums = album_cards(&r.top_albums);
+        rows.top_artists = artist_cards(&r.top_artists);
     });
     apply_artist_rails(r.rec_artists_common, r.rec_artists_recent, excluded);
 }
@@ -913,6 +963,22 @@ fn reco_cache_ttl_secs() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids(values: &[u64]) -> HashSet<u64> {
+        values.iter().copied().collect()
+    }
+
+    #[test]
+    fn known_artists_drop_dismissed_and_blacklisted() {
+        let (known, _) = split_artist_sets(&ids(&[1, 2, 3]), &ids(&[2]), &ids(&[3]));
+        assert_eq!(known, ids(&[1]));
+    }
+
+    #[test]
+    fn excluded_artists_are_the_union_of_all_three_sets() {
+        let (_, excluded) = split_artist_sets(&ids(&[1]), &ids(&[2]), &ids(&[3]));
+        assert_eq!(excluded, ids(&[1, 2, 3]));
+    }
 
     // PRE-EXISTING FAILURE, fixed here rather than left red. `c02e7713d` split
     // the two Weekly rows out of the document and turned them into ordering
