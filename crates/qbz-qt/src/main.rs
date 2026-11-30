@@ -3004,7 +3004,9 @@ pub(crate) fn cortinilla_search_all() {
 }
 
 pub(crate) fn search_load_more(tab: i32) {
-    let version = search_qt::begin_page();
+    // Load-more extends the page on screen: it reads the current version
+    // instead of starting a new request, so it cannot cancel that page.
+    let version = search_qt::current_page_version();
     let runtime = app();
     spawn(async move { search_qt::load_more(&runtime, tab, version).await });
 }
