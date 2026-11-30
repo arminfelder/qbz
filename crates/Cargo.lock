@@ -4543,6 +4543,8 @@ dependencies = [
  "futures-util",
  "log",
  "qbz-text-utils",
+ "rusqlite",
+ "tempfile",
  "tokio",
 ]
 

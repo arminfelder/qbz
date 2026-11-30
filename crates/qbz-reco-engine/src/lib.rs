@@ -14,12 +14,18 @@
 
 pub mod candidate;
 pub mod engine;
+pub mod graph;
+pub mod graph_retriever;
+pub mod graph_store;
 pub mod rank;
 pub mod rerank;
 pub mod retrieve;
 
 pub use candidate::{Candidate, CandidateKey, Seed, Signal};
 pub use engine::{Engine, Exclusions, Recommendation, Request};
+pub use graph::{ArtistGraph, Edge, EdgeSource, GraphParams};
+pub use graph_retriever::{ArtistTracks, GraphRetriever};
+pub use graph_store::{default_ttls, GraphStore, Neighbour, SourceTtls};
 pub use rank::{LinearRanker, Ranker};
 pub use rerank::{diversify, DiversityParams};
 pub use retrieve::{Resolver, RetrieveError, Retriever, Scored};
