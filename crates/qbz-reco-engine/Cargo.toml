@@ -11,6 +11,8 @@ async-trait = { workspace = true }
 futures-util = { workspace = true }
 log = { workspace = true }
 qbz-text-utils = { path = "../qbz-text-utils" }
+rusqlite = { version = "0.40", features = ["bundled"] }
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { workspace = true }
