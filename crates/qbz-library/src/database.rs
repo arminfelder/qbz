@@ -1635,11 +1635,11 @@ impl LibraryDatabase {
 
     /// Delete all tracks in a folder
     pub fn delete_tracks_in_folder(&self, folder: &str) -> Result<usize, LibraryError> {
-        let pattern = format!("{}%", folder);
+        let pattern = prefix_like_pattern(folder);
         let count = self
             .conn
             .execute(
-                "DELETE FROM local_tracks WHERE file_path LIKE ?",
+                "DELETE FROM local_tracks WHERE file_path LIKE ? ESCAPE '\\'",
                 params![pattern],
             )
             .map_err(|e| LibraryError::Database(e.to_string()))?;
@@ -1652,11 +1652,11 @@ impl LibraryDatabase {
     /// `delete_tracks_in_folder` (kept for backward behavior compatibility with
     /// the Tauri command) has a prefix-collision bug (`{}%`, no separator).
     pub fn delete_tracks_in_folder_prefixed(&self, folder: &str) -> Result<usize, LibraryError> {
-        let pattern = format!("{}/%", folder.trim_end_matches('/'));
+        let pattern = prefix_like_pattern(&format!("{}/", folder.trim_end_matches('/')));
         let count = self
             .conn
             .execute(
-                "DELETE FROM local_tracks WHERE file_path LIKE ?",
+                "DELETE FROM local_tracks WHERE file_path LIKE ? ESCAPE '\\'",
                 params![pattern],
             )
             .map_err(|e| LibraryError::Database(e.to_string()))?;
@@ -1668,12 +1668,12 @@ impl LibraryDatabase {
     /// deleting the folder so the frontend can prune those albums from the
     /// recently-played store.
     pub fn album_keys_in_folder(&self, folder: &str) -> Result<Vec<String>, LibraryError> {
-        let pattern = format!("{}/%", folder.trim_end_matches('/'));
+        let pattern = prefix_like_pattern(&format!("{}/", folder.trim_end_matches('/')));
         let mut stmt = self
             .conn
             .prepare(
                 "SELECT DISTINCT album_group_key FROM local_tracks
-                 WHERE file_path LIKE ? AND album_group_key IS NOT NULL AND album_group_key != ''",
+                 WHERE file_path LIKE ? ESCAPE '\\' AND album_group_key IS NOT NULL AND album_group_key != ''",
             )
             .map_err(|e| LibraryError::Database(e.to_string()))?;
         let rows = stmt
@@ -1791,7 +1791,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS (
                 SELECT 1 FROM library_folders nf
                 WHERE nf.is_network = 1
-                AND local_tracks.file_path LIKE nf.path || '%'
+                AND local_tracks.file_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
             )"
         } else {
             ""
@@ -2012,7 +2012,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS ( \
                 SELECT 1 FROM library_folders nf \
                 WHERE nf.is_network = 1 \
-                AND folder_tracks.physical_path LIKE nf.path || '%' \
+                AND folder_tracks.physical_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!' \
             )"
         } else {
             ""
@@ -2169,7 +2169,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS ( \
                 SELECT 1 FROM library_folders nf \
                 WHERE nf.is_network = 1 \
-                AND folder_tracks.physical_path LIKE nf.path || '%' \
+                AND folder_tracks.physical_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!' \
             )"
         } else {
             ""
@@ -2253,7 +2253,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS ( \
                 SELECT 1 FROM library_folders nf \
                 WHERE nf.is_network = 1 \
-                AND folder_tracks.physical_path LIKE nf.path || '%' \
+                AND folder_tracks.physical_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!' \
             )"
         } else {
             ""
@@ -2323,7 +2323,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS ( \
                 SELECT 1 FROM library_folders nf \
                 WHERE nf.is_network = 1 \
-                AND folder_tracks.physical_path LIKE nf.path || '%' \
+                AND folder_tracks.physical_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!' \
             )"
         } else {
             ""
@@ -2394,7 +2394,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS (
                 SELECT 1 FROM library_folders nf
                 WHERE nf.is_network = 1
-                AND local_tracks.file_path LIKE nf.path || '%'
+                AND local_tracks.file_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
             )"
         } else {
             ""
@@ -2720,7 +2720,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS (
                 SELECT 1 FROM library_folders nf
                 WHERE nf.is_network = 1
-                AND local_tracks.file_path LIKE nf.path || '%'
+                AND local_tracks.file_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
             )"
         } else {
             ""
@@ -3119,7 +3119,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS (
                 SELECT 1 FROM library_folders nf
                 WHERE nf.is_network = 1
-                AND local_tracks.file_path LIKE nf.path || '%'
+                AND local_tracks.file_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
             )"
         } else {
             ""
@@ -3286,7 +3286,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS (
                 SELECT 1 FROM library_folders nf
                 WHERE nf.is_network = 1
-                AND local_tracks.file_path LIKE nf.path || '%'
+                AND local_tracks.file_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
             )"
         } else {
             ""
@@ -3743,7 +3743,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS (
                 SELECT 1 FROM library_folders nf
                 WHERE nf.is_network = 1
-                AND local_tracks.file_path LIKE nf.path || '%'
+                AND local_tracks.file_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
             )"
         } else {
             ""
@@ -3842,7 +3842,7 @@ impl LibraryDatabase {
             "AND NOT EXISTS (
                 SELECT 1 FROM library_folders nf
                 WHERE nf.is_network = 1
-                AND local_tracks.file_path LIKE nf.path || '%'
+                AND local_tracks.file_path LIKE replace(replace(replace(nf.path, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
             )"
         } else {
             ""
@@ -4185,6 +4185,11 @@ fn escape_like_pattern(input: &str) -> String {
         .replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_")
+}
+
+/// Prefix pattern for `LIKE ? ESCAPE '\'`: `prefix` literally, then anything.
+fn prefix_like_pattern(prefix: &str) -> String {
+    format!("{}%", escape_like_pattern(prefix))
 }
 
 /// Substring pattern for `LIKE ? ESCAPE '\'`. The user text matches literally.
@@ -7220,6 +7225,75 @@ mod like_escape_tests {
         let (_tmp, db) = db_with_titles(&["back\\slash", "backslash"]);
         let found = db.search("k\\s", 0).unwrap();
         assert_eq!(titles(&found), vec!["back\\slash"]);
+    }
+
+    fn db_with_paths(paths: &[&str]) -> (TempDir, LibraryDatabase) {
+        let tmp = TempDir::new().unwrap();
+        let db = LibraryDatabase::open(&tmp.path().join("library.db")).unwrap();
+        for path in paths {
+            let track = LocalTrack {
+                file_path: path.to_string(),
+                title: path.to_string(),
+                artist: "Artist".to_string(),
+                album: "Album".to_string(),
+                album_group_key: format!("group:{path}"),
+                album_group_title: "Album".to_string(),
+                ..Default::default()
+            };
+            db.insert_track(&track).unwrap();
+        }
+        (tmp, db)
+    }
+
+    fn remaining(db: &LibraryDatabase) -> Vec<String> {
+        let mut paths: Vec<String> = db
+            .get_all_track_paths()
+            .unwrap()
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    #[test]
+    fn removing_a_folder_with_an_underscore_spares_its_lookalike() {
+        let (_tmp, db) = db_with_paths(&["/music/a_b/1.flac", "/music/axb/2.flac"]);
+        assert_eq!(db.delete_tracks_in_folder_prefixed("/music/a_b").unwrap(), 1);
+        assert_eq!(remaining(&db), vec!["/music/axb/2.flac"]);
+    }
+
+    #[test]
+    fn removing_a_folder_with_a_percent_spares_its_lookalike() {
+        let (_tmp, db) = db_with_paths(&["/music/100%/1.flac", "/music/1000/2.flac"]);
+        assert_eq!(db.delete_tracks_in_folder("/music/100%").unwrap(), 1);
+        assert_eq!(remaining(&db), vec!["/music/1000/2.flac"]);
+    }
+
+    #[test]
+    fn album_keys_of_a_folder_ignore_lookalike_folders() {
+        let (_tmp, db) = db_with_paths(&["/music/a_b/1.flac", "/music/axb/2.flac"]);
+        let keys = db.album_keys_in_folder("/music/a_b/").unwrap();
+        assert_eq!(keys, vec!["group:/music/a_b/1.flac".to_string()]);
+    }
+
+    #[test]
+    fn network_folder_filter_matches_its_path_literally() {
+        let (_tmp, db) = db_with_paths(&["/net/a_b/1.flac", "/net/axb/2.flac", "/local/3.flac"]);
+        db.add_folder_with_network_info("/net/a_b", true, Some("nfs")).unwrap();
+        let kept = db
+            .search_with_filter_page("", 0, 10, true, true, "default")
+            .unwrap();
+        let mut paths: Vec<String> = kept.into_iter().map(|t| t.file_path).collect();
+        paths.sort();
+        assert_eq!(paths, vec!["/local/3.flac", "/net/axb/2.flac"]);
+    }
+
+    #[test]
+    fn plain_folder_removal_still_works() {
+        let (_tmp, db) = db_with_paths(&["/music/jazz/1.flac", "/music/jazz2/2.flac", "/music/jazz/sub/3.flac"]);
+        assert_eq!(db.delete_tracks_in_folder_prefixed("/music/jazz").unwrap(), 2);
+        assert_eq!(remaining(&db), vec!["/music/jazz2/2.flac"]);
     }
 
     #[test]
