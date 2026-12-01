@@ -6,8 +6,10 @@
 //!
 //! Features never leave the device.
 
+pub mod sequencing;
 pub mod store;
 pub mod worker;
 
+pub use sequencing::smooth_tracks;
 pub use store::{item_key, AudioFeatureStore};
 pub use worker::{run_worker, AnalysisJob, JobSource, WorkerGate, WorkerParams};

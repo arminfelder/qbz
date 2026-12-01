@@ -1005,7 +1005,11 @@ where
         runtime: Arc::clone(runtime),
     };
     let prefs = crate::reco_prefs_qt::load();
-    qbz_app::taste::dailyq::build_mix(&qobuz, inputs, &prefs, kind).await
+    let tracks = qbz_app::taste::dailyq::build_mix(&qobuz, inputs, &prefs, kind).await;
+    if !prefs.smooth_transitions {
+        return tracks;
+    }
+    crate::audio_analysis_qt::smooth_tracks(tracks).await
 }
 
 /// The Qobuz calls of the engine mixes, over the app runtime.

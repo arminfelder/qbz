@@ -142,6 +142,15 @@ Column {
             onToggled: function (v) { QbzBridge.settingsBool("reco-analyse-audio", v) }
         }
     }
+    SettingRow { kioskHost: root.kioskHost;
+        label: QbzSession.tr("Smooth transitions", QbzSession.trRev)
+        description: QbzSession.tr("Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place.", QbzSession.trRev)
+        rowEnabled: root.reco.analyseAudio === true || (root.reco.analysedTracks || 0) > 0
+        QbzToggle { kioskHost: root.kioskHost;
+            checked: root.reco.smoothTransitions === true
+            onToggled: function (v) { QbzBridge.settingsBool("reco-smooth-transitions", v) }
+        }
+    }
 
     SettingsSpacer { }
     Text {

@@ -20,6 +20,7 @@ pub mod graph_store;
 pub mod rank;
 pub mod rerank;
 pub mod retrieve;
+pub mod sequence;
 
 pub use candidate::{Candidate, CandidateKey, Seed, Signal};
 pub use engine::{Engine, Exclusions, Recommendation, Request};
@@ -29,3 +30,4 @@ pub use graph_store::{default_ttls, GraphStore, Neighbour, SourceTtls};
 pub use rank::{LinearRanker, Ranker};
 pub use rerank::{diversify, DiversityParams};
 pub use retrieve::{Resolver, RetrieveError, Retriever, Scored};
+pub use sequence::{smooth_order, SequenceFeatures, SequenceItem};
