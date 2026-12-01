@@ -2254,6 +2254,30 @@ pub struct SearchPageDoc {
 struct PageState {
     doc: SearchPageDoc,
     local: crate::search_local::PageSnapshot,
+    /// Next API offset per category, indexed by tab (1 albums, 2 tracks,
+    /// 3 artists, 4 playlists). Counts what the API returned, not what is
+    /// shown (see `qbz_app::search::paging`).
+    next_offsets: [u32; 5],
+    /// A load-more is in flight for this tab; a second one waits its turn.
+    loading_more: [bool; 5],
+}
+
+/// Clears a tab's in-flight load-more flag when the load ends, on every path.
+struct LoadMoreSlot(usize);
+
+impl Drop for LoadMoreSlot {
+    fn drop(&mut self) {
+        if let Some(page) = PAGE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            page.loading_more[self.0] = false;
+        }
+    }
+}
+
+/// The current page version, WITHOUT starting a new request. Load-more uses
+/// it: it extends the page on screen and must not cancel that page's own
+/// loads (which a new version would).
+pub fn current_page_version() -> u64 {
+    PAGE_VERSION.load(Ordering::SeqCst)
 }
 
 static PAGE: Mutex<Option<PageState>> = Mutex::new(None);
@@ -2646,6 +2670,15 @@ async fn submit_page(
         doc.tracks_total = results.tracks.total as i32;
         doc.artists_total = results.artists.total as i32;
         doc.playlists_total = results.playlists.total as i32;
+        use qbz_app::search::paging::next_offset_after_filtered_page as next;
+        page.next_offsets = [
+            0,
+            next(results.albums.offset, results.albums.limit, doc.albums.len()),
+            next(results.tracks.offset, results.tracks.limit, doc.tracks.len()),
+            next(results.artists.offset, results.artists.limit, doc.artists.len()),
+            next(results.playlists.offset, results.playlists.limit, doc.playlists.len()),
+        ];
+        page.loading_more = [false; 5];
         doc.most_popular = MostPopularDoc {
             kind: mp_kind,
             album: mp_album,
@@ -2889,24 +2922,25 @@ async fn refresh_loaded_page_art(version: u64, mut missing: Vec<String>) {
 
 /// Load more rows for the active per-type tab (offset = rows already loaded).
 pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, version: u64) {
-    let (query, filter, offset) = {
-        let guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(page) = guard.as_ref() else { return };
-        let offset = match tab {
-            1 => page.doc.albums.len(),
-            2 => page.doc.tracks.len(),
-            3 => page.doc.artists.len(),
-            4 => page.doc.playlists.len(),
-            _ => return,
-        };
-        (page.doc.query.clone(), page.doc.filter_index, offset as u32)
+    let Some(slot) = usize::try_from(tab).ok().filter(|t| (1..=4).contains(t)) else {
+        return;
     };
+    let (query, filter, offset) = {
+        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(page) = guard.as_mut() else { return };
+        if page.loading_more[slot] {
+            return;
+        }
+        page.loading_more[slot] = true;
+        (page.doc.query.clone(), page.doc.filter_index, page.next_offsets[slot])
+    };
+    let _in_flight = LoadMoreSlot(slot);
     let search_type = search_type_for_filter(filter);
     // Page-2+ is NOT filtered by the API: `search_albums`/`search_tracks`/
-    // `search_artists` take no snapshot, so the drop happens here, exactly as
-    // the reference does it (`search.rs:1616-1666`). `offset` stays the VISIBLE
-    // row count (`main.rs:9795-9800` reads `row_count()`), so a filtered page
-    // shortens the batch rather than shifting the cursor — reference-identical.
+    // `search_artists` take no snapshot, so the drop happens here. `offset`
+    // is the API cursor (what the API returned so far), never the shown row
+    // count: rows filtered here still used API positions, and counting only
+    // the shown rows re-requested them and showed them twice.
     let (bl, abl) = blacklist_snapshots();
 
     match tab {
@@ -2928,7 +2962,9 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
                 let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
-                        p.doc.albums.extend(rows);
+                        p.next_offsets[1] =
+                            qbz_app::search::paging::next_offset(offset, page.items.len());
+                        qbz_app::search::paging::append_unique(&mut p.doc.albums, rows, |r| r.id.clone());
                         p.doc.albums_total = total;
                         let doc = p.doc.clone();
                         drop(guard);
@@ -2961,7 +2997,9 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
                 let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
-                        p.doc.tracks.extend(rows);
+                        p.next_offsets[2] =
+                            qbz_app::search::paging::next_offset(offset, page.items.len());
+                        qbz_app::search::paging::append_unique(&mut p.doc.tracks, rows, |r| r.id.clone());
                         p.doc.tracks_total = total;
                         let doc = p.doc.clone();
                         drop(guard);
@@ -2996,7 +3034,9 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
                 let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
-                        p.doc.artists.extend(rows);
+                        p.next_offsets[3] =
+                            qbz_app::search::paging::next_offset(offset, page.items.len());
+                        qbz_app::search::paging::append_unique(&mut p.doc.artists, rows, |r| r.id.clone());
                         p.doc.artists_total = total;
                         let doc = p.doc.clone();
                         drop(guard);
@@ -3024,7 +3064,9 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
                 let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if is_current_page_version(version) {
-                        p.doc.playlists.extend(rows);
+                        p.next_offsets[4] =
+                            qbz_app::search::paging::next_offset(offset, page.items.len());
+                        qbz_app::search::paging::append_unique(&mut p.doc.playlists, rows, |r| r.id.clone());
                         p.doc.playlists_total = total;
                         let doc = p.doc.clone();
                         drop(guard);
@@ -3063,85 +3105,71 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
     // re-queries carry the SAME post-filter as `load_more` above.
     let (bl, abl) = blacklist_snapshots();
 
-    // Albums.
-    if let Ok(page) = bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_albums(&query, PAGE_SIZE, 0, search_type.as_deref())).await
-    {
+    // All three at once: one slow category no longer delays the others.
+    let (albums, tracks, artists) = tokio::join!(
+        bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_albums(&query, PAGE_SIZE, 0, search_type.as_deref())),
+        bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_tracks(&query, PAGE_SIZE, 0, search_type.as_deref())),
+        bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_artists(&query, PAGE_SIZE, 0, search_type.as_deref())),
+    );
+    use qbz_app::search::paging::next_offset;
+
+    let album_rows = albums.ok().map(|page| {
         let mut rows: Vec<CardRow> = page
             .items
             .iter()
             .filter(|a| !qbz_core::core::album_blacklisted(a, &bl, &abl))
             .map(map_album)
             .collect();
-        let _ = attach_urls(
-            rows.iter_mut()
-                .map(|r| (r.art_url.clone(), &mut r.art_path))
-                .collect(),
-        );
-        let total = page.total as i32;
-        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = guard.as_mut() {
-            if is_current_page_version(version) {
-                p.doc.albums = rows;
-                p.doc.albums_total = total;
-                let doc = p.doc.clone();
-                drop(guard);
-                publish_page(&doc);
-            }
-        }
-    }
-    // Tracks.
-    if let Ok(page) = bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_tracks(&query, PAGE_SIZE, 0, search_type.as_deref())).await
-    {
+        let _ = attach_urls(rows.iter_mut().map(|r| (r.art_url.clone(), &mut r.art_path)).collect());
+        (rows, page.total as i32, next_offset(0, page.items.len()))
+    });
+    let track_rows = tracks.ok().map(|page| {
         let mut rows: Vec<TrackRow> = page
             .items
             .iter()
             .filter(|t| !qbz_core::core::track_blacklisted(t, &bl, &abl))
             .map(map_track)
             .collect();
-        let _ = attach_urls(
-            rows.iter_mut()
-                .map(|r| (r.art_url.clone(), &mut r.art_path))
-                .collect(),
-        );
-        let total = page.total as i32;
-        let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = guard.as_mut() {
-            if is_current_page_version(version) {
-                p.doc.tracks = rows;
-                p.doc.tracks_total = total;
-                let doc = p.doc.clone();
-                drop(guard);
-                publish_page(&doc);
-            }
-        }
-    }
+        let _ = attach_urls(rows.iter_mut().map(|r| (r.art_url.clone(), &mut r.art_path)).collect());
+        (rows, page.total as i32, next_offset(0, page.items.len()))
+    });
     // Artists (the API takes the search_type too, 1:1 the Slint filter).
-    if let Ok(page) = bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_artists(&query, PAGE_SIZE, 0, search_type.as_deref())).await
-    {
+    let artist_rows = artists.ok().map(|page| {
         let mut rows: Vec<ArtistRow> = page
             .items
             .iter()
             .filter(|a| !bl.contains(&a.id))
             .map(map_artist)
             .collect();
-        let _ = attach_urls(
-            rows.iter_mut()
-                .map(|r| (r.art_url.clone(), &mut r.art_path))
-                .collect(),
-        );
-        let total = page.total as i32;
+        let _ = attach_urls(rows.iter_mut().map(|r| (r.art_url.clone(), &mut r.art_path)).collect());
+        (rows, page.total as i32, next_offset(0, page.items.len()))
+    });
+
+    let doc = {
         let mut guard = PAGE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = guard.as_mut() {
-            if is_current_page_version(version) {
-                p.doc.artists = rows.clone();
-                p.doc.artists_total = total;
-                p.doc.artists_carousel = rows;
-                let doc = p.doc.clone();
-                drop(guard);
-                publish_page(&doc);
-            }
+        let Some(p) = guard.as_mut() else { return };
+        if !is_current_page_version(version) {
+            return;
         }
-    }
+        if let Some((rows, total, next)) = album_rows {
+            p.doc.albums = rows;
+            p.doc.albums_total = total;
+            p.next_offsets[1] = next;
+        }
+        if let Some((rows, total, next)) = track_rows {
+            p.doc.tracks = rows;
+            p.doc.tracks_total = total;
+            p.next_offsets[2] = next;
+        }
+        if let Some((rows, total, next)) = artist_rows {
+            p.doc.artists = rows.clone();
+            p.doc.artists_total = total;
+            p.doc.artists_carousel = rows;
+            p.next_offsets[3] = next;
+        }
+        p.doc.clone()
+    };
+    publish_page(&doc);
 }
 
 #[cfg(test)]
