@@ -98,9 +98,13 @@ pub fn export_portable() -> Result<qbz_app::settings::blacklist_portable::Blackl
 pub fn import_portable(
     bundle: &qbz_app::settings::blacklist_portable::BlacklistBundle,
 ) -> Result<qbz_app::settings::blacklist_portable::ImportReport, String> {
-    with_service(Err("no blacklist store is bound".to_string()), |s| {
+    let report = with_service(Err("no blacklist store is bound".to_string()), |s| {
         qbz_app::settings::blacklist_portable::import(s, bundle)
-    })
+    });
+    if report.is_ok() {
+        crate::search_cache_qt::invalidate();
+    }
+    report
 }
 
 /// True when the artist id is blacklisted (and the feature is enabled).
@@ -266,13 +270,18 @@ pub fn album_count() -> usize {
 /// Run a mutation against the bound service, returning the Tauri "no active
 /// session" error string when there is none / the lock is poisoned.
 fn mutate(f: impl FnOnce(&BlacklistService) -> Result<(), String>) -> Result<(), String> {
-    match SERVICE.lock() {
+    let result = match SERVICE.lock() {
         Ok(guard) => match guard.as_ref() {
             Some(service) => f(service),
             None => Err(NO_SESSION_ERR.into()),
         },
         Err(_) => Err(NO_SESSION_ERR.into()),
+    };
+    if result.is_ok() {
+        // Cached dropdown payloads were filtered with the old blacklist.
+        crate::search_cache_qt::invalidate();
     }
+    result
 }
 
 /// Add an artist to the blacklist.
