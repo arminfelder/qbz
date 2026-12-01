@@ -128,6 +128,20 @@ impl ImpressionStore {
         tx.commit().map_err(write)
     }
 
+    /// Delete every impression and compact the file.
+    pub fn clear(&self) -> Result<(), String> {
+        self.conn
+            .execute_batch("DELETE FROM reco_impressions; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|e| format!("Failed to clear impressions: {e}"))
+    }
+
+    pub fn count(&self) -> Result<u64, String> {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM reco_impressions", [], |row| row.get::<_, i64>(0))
+            .map(|n| n as u64)
+            .map_err(|e| format!("Failed to count impressions: {e}"))
+    }
+
     /// Labelled training samples, newest first, at most [`MAX_SAMPLES`].
     /// Each sample carries the context of the listen that labelled it.
     pub fn samples(
@@ -213,6 +227,11 @@ pub fn record_for_user(user_dir: &Path, mix_kind: &str, impressions: &[Impressio
         return Ok(());
     }
     ImpressionStore::open_at(user_dir)?.record(mix_kind, impressions, now)
+}
+
+/// "Reset what QBZ learned" for `user_dir`. Blocking (SQLite).
+pub fn clear_for_user(user_dir: &Path) -> Result<(), String> {
+    ImpressionStore::open_at(user_dir)?.clear()
 }
 
 /// Per track key: (started_at, played) for every play or skip, oldest first.
@@ -366,6 +385,16 @@ mod tests {
     #[test]
     fn local_context_maps_a_time_to_a_daypart() {
         assert!(local_context(NOW).is_some());
+    }
+
+    #[test]
+    fn clear_removes_every_impression() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ImpressionStore::open_at(dir.path()).unwrap();
+        store.record("daily", &[impression("A", "t", Signal::CoPlay, 0.9)], NOW).unwrap();
+        assert_eq!(store.count().unwrap(), 1);
+        clear_for_user(dir.path()).unwrap();
+        assert_eq!(store.count().unwrap(), 0);
     }
 
     #[test]

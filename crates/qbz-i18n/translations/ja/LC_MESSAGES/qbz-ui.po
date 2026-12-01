@@ -7843,3 +7843,24 @@ msgstr "スムーズなつなぎ"
 
 msgid "Order mixes so tempo, loudness and key flow from one track to the next. Uses the audio analysis; tracks not analysed yet keep their place."
 msgstr "テンポ、ラウドネス、キーが曲から曲へ自然につながるようにミックスを並べます。オーディオ解析を使用し、未解析の曲は位置を保ちます。"
+
+msgid "LEARNING"
+msgstr "学習"
+
+msgid "Learn from what I play"
+msgstr "再生から学習する"
+
+msgid "Remember which mix tracks you play or skip, and rank future mixes by it. Off: mixes use fixed weights and nothing is recorded."
+msgstr "ミックスの曲を再生したかスキップしたかを記録し、今後のミックスの順位付けに使います。オフの場合は固定の重みを使い、何も記録しません。"
+
+msgid "Reset what QBZ learned"
+msgstr "QBZの学習内容をリセット"
+
+msgid "Forget which mix tracks you played or skipped. Mixes start again from fixed weights. Your listening history is not affected."
+msgstr "ミックスの曲を再生したかスキップしたかの記録を消去します。ミックスは固定の重みから再開します。再生履歴には影響しません。"
+
+msgid "Learned preferences reset."
+msgstr "学習した好みをリセットしました。"
+
+msgid "Couldn't reset learned preferences."
+msgstr "学習した好みをリセットできませんでした。"

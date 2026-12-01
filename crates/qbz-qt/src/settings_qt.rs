@@ -1858,6 +1858,7 @@ pub struct RecoSettingsDoc {
     pub analyse_audio: bool,
     pub analysed_tracks: u64,
     pub smooth_transitions: bool,
+    pub learn_from_listening: bool,
 }
 
 fn reco_settings_doc() -> RecoSettingsDoc {
@@ -1881,6 +1882,7 @@ fn reco_settings_doc() -> RecoSettingsDoc {
         analyse_audio: prefs.analyse_audio,
         analysed_tracks: crate::audio_analysis_qt::analysed_count(),
         smooth_transitions: prefs.smooth_transitions,
+        learn_from_listening: prefs.learn_from_listening,
     }
 }
 
@@ -3983,6 +3985,10 @@ pub async fn settings_bool(runtime: &Arc<AppRuntime<LoggingAdapter>>, key: &str,
         .map(|_| Apply::None),
         "reco-smooth-transitions" => crate::reco_prefs_qt::update(|p| {
             p.smooth_transitions = value;
+        })
+        .map(|_| Apply::None),
+        "reco-learn" => crate::reco_prefs_qt::update(|p| {
+            p.learn_from_listening = value;
         })
         .map(|_| Apply::None),
         "musicbrainz" => {

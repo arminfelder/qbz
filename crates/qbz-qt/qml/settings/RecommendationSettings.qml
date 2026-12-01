@@ -10,6 +10,8 @@ Column {
     property bool kioskHost: false
     id: root
     property var doc: ({})
+    /// Shared confirmation dialog (SettingsView); null in hosts without one.
+    property var confirmHost: null
     readonly property var reco: root.doc.reco || ({})
     // The slider label follows the drag; the store is written on release.
     property int familiarLive: reco.familiarPercent || 0
@@ -149,6 +151,41 @@ Column {
         QbzToggle { kioskHost: root.kioskHost;
             checked: root.reco.smoothTransitions === true
             onToggled: function (v) { QbzBridge.settingsBool("reco-smooth-transitions", v) }
+        }
+    }
+
+    SettingsSpacer { }
+    SettingsDivider { }
+    SettingsSpacer { }
+
+    // ============================= LEARNING =============================
+    GroupHeader { kioskHost: root.kioskHost; text: QbzSession.tr("LEARNING", QbzSession.trRev) }
+
+    SettingRow { kioskHost: root.kioskHost;
+        label: QbzSession.tr("Learn from what I play", QbzSession.trRev)
+        description: QbzSession.tr("Remember which mix tracks you play or skip, and rank future mixes by it. Off: mixes use fixed weights and nothing is recorded.", QbzSession.trRev)
+        QbzToggle { kioskHost: root.kioskHost;
+            checked: root.reco.learnFromListening === true
+            onToggled: function (v) { QbzBridge.settingsBool("reco-learn", v) }
+        }
+    }
+    SettingRow { kioskHost: root.kioskHost;
+        label: QbzSession.tr("Reset what QBZ learned", QbzSession.trRev)
+        description: QbzSession.tr("Forget which mix tracks you played or skipped. Mixes start again from fixed weights. Your listening history is not affected.", QbzSession.trRev)
+        SettingsButton { kioskHost: root.kioskHost;
+            danger: true
+            text: QbzSession.tr("Reset", QbzSession.trRev)
+            onClicked: {
+                if (!root.confirmHost) {
+                    QbzBridge.integrationsAction("reco-reset-learning")
+                    return
+                }
+                root.confirmHost.ask(
+                    QbzSession.tr("Reset what QBZ learned", QbzSession.trRev),
+                    QbzSession.tr("Forget which mix tracks you played or skipped. Mixes start again from fixed weights. Your listening history is not affected.", QbzSession.trRev),
+                    QbzSession.tr("Reset", QbzSession.trRev),
+                    function () { QbzBridge.integrationsAction("reco-reset-learning") })
+            }
         }
     }
 
