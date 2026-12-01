@@ -7,6 +7,7 @@
 pub mod coplay;
 pub mod dailyq;
 pub mod impressions;
+pub mod infinite;
 pub mod keys;
 pub mod pick;
 pub mod prefs;
