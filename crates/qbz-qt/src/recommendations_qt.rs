@@ -43,11 +43,12 @@
 //! - The artist blacklist applies: blacklisted artists join the exclusion
 //!   set, and album and top-artist cards are filtered when they are painted
 //!   (see [`album_cards`]), so a cached results blob is filtered too.
-//! - `LocalHistory.known_artist_ids` comes from the user's followed artists
-//!   minus dismissed and blacklisted ones (see [`split_artist_sets`])
-//!   (the port has no local `reco` play-vector store); it seeds the "Deep cuts
-//!   from artists you know" row exactly as the reference does with its larger
-//!   played-or-favorited set.
+//! - `LocalHistory` comes from followed artists plus in-app listening
+//!   (`qbz_app::taste::own_history`, 180 days), minus dismissed and
+//!   blacklisted artists (see [`split_artist_sets`]). Played albums and
+//!   tracks are not recommended back, in-app plays join the external
+//!   "heard" sets, and the user's top artists seed the similar-artist rows
+//!   when Last.fm has none yet.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -672,6 +673,9 @@ fn start(force: bool) {
     });
 }
 
+/// How far back the Recommendations tab reads in-app listening.
+const OWN_HISTORY_SECS: i64 = 180 * 24 * 60 * 60;
+
 /// Followed-artist ids — the exclusion set for the artist rails AND the
 /// "artists you know" seed for the deep-cut row (see the module POC-NOTEs).
 async fn followed_artist_ids() -> HashSet<u64> {
@@ -752,8 +756,16 @@ async fn run(force: bool) {
 
     // Exclusions go into the composition set, not a post-filter, so the
     // composition step can backfill the freed slot from the pool.
+    // In-app listening (empty while "Listening history" is off): artists the
+    // user plays count as known like followed ones, so they seed deep cuts
+    // and are not recommended back as new.
+    let now = qbz_app::listen_log::now_unix();
+    let own_listens = crate::listen_log_qt::rows_since(now - OWN_HISTORY_SECS).await;
+    let own = qbz_app::taste::own_history::own_history(&own_listens, now);
+    let mut known_or_played = followed_artist_ids().await;
+    known_or_played.extend(own.known_artist_ids.iter().copied());
     let (known_artists, excluded) = split_artist_sets(
-        &followed_artist_ids().await,
+        &known_or_played,
         &crate::reco_dismiss_qt::ids_snapshot(),
         &blacklisted_artist_ids(),
     );
@@ -781,7 +793,9 @@ async fn run(force: bool) {
         cache: cache.as_ref(),
         local: LocalHistory {
             known_artist_ids: known_artists,
-            ..Default::default()
+            played_track_ids: own.played_track_ids,
+            played_album_ids: own.played_album_ids,
+            top_artist_names: own.top_artist_names,
         },
         rotation_seed: crate::external_reco_qt::rotation_seed(),
     };
@@ -837,7 +851,13 @@ async fn run(force: bool) {
         });
         publish_snapshot(true);
     } else {
-        let history = gather_history(&inputs).await;
+        let mut history = gather_history(&inputs).await;
+        for row in own_listens
+            .iter()
+            .filter(|row| qbz_app::listen_log::is_play(row.played_ms, row.duration_ms))
+        {
+            history.add_own_listen(&row.artist, &row.title, row.album.as_deref());
+        }
         let col = &collector;
         let b_artists = async {
             let (common_pool, recent_pool) = tokio::join!(

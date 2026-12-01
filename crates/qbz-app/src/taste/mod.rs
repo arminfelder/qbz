@@ -10,6 +10,7 @@ pub mod home;
 pub mod impressions;
 pub mod infinite;
 pub mod keys;
+pub mod own_history;
 pub mod pick;
 pub mod prefs;
 pub mod profile;
