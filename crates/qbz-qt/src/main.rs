@@ -2975,8 +2975,12 @@ pub(crate) fn search_live(query: String) {
     // local half answers, and `live()` degrades to a local-only payload with
     // WIDENED caps. Returning here made the dropdown dead exactly where the
     // user has nothing else.
+    // The version is taken HERE, on the GUI thread, in keystroke order.
+    // Taken inside the task, two tasks that start out of order could give
+    // the older query the newer version.
+    let version = search_qt::begin_live();
     let runtime = app();
-    spawn(async move { search_qt::live(&runtime, &query).await });
+    spawn(async move { search_qt::live(&runtime, &query, version).await });
 }
 
 pub(crate) fn search_submit(query: String) {

@@ -54,7 +54,17 @@ use qbz_app::settings::payload_cache::PayloadCache;
 
 use crate::search_qt::CortinillaData;
 
-static CACHE: Mutex<Option<PayloadCache<CortinillaData>>> = Mutex::new(None);
+/// A finished payload plus the raw local rows behind its local sections.
+/// The click router plays local rows from the raw list, so a cache hit must
+/// restore both, or a click on a cached local row would play a track from
+/// the previous query.
+#[derive(Clone)]
+pub struct CachedPayload {
+    pub data: CortinillaData,
+    pub local_rows: Vec<qbz_library::LocalTrack>,
+}
+
+static CACHE: Mutex<Option<PayloadCache<CachedPayload>>> = Mutex::new(None);
 
 /// Is the instant paint enabled? DEFAULT ON (owner ruling R6).
 ///
@@ -96,7 +106,7 @@ pub fn invalidate() {
 
 /// The cached payload for `query`, or `None` on a miss / when the flag is off
 /// / before a session is bound.
-pub fn get(query: &str) -> Option<CortinillaData> {
+pub fn get(query: &str) -> Option<CachedPayload> {
     if !instant_paint_enabled() {
         return None;
     }
@@ -111,13 +121,19 @@ pub fn get(query: &str) -> Option<CortinillaData> {
 /// caches rows with empty artwork paths, and since the QML draws `artPath`
 /// only, a hit would paint cover-less rows AND the equality gate would fire on
 /// every single hit — the exact repaint this cache exists to avoid.
-pub fn put(query: &str, data: &CortinillaData) {
+pub fn put(query: &str, data: &CortinillaData, local_rows: &[qbz_library::LocalTrack]) {
     if !instant_paint_enabled() {
         return;
     }
     if let Ok(mut guard) = CACHE.lock() {
         if let Some(c) = guard.as_mut() {
-            c.put(query, data.clone());
+            c.put(
+                query,
+                CachedPayload {
+                    data: data.clone(),
+                    local_rows: local_rows.to_vec(),
+                },
+            );
         }
     }
 }
