@@ -501,8 +501,13 @@ pub(crate) async fn load_cortinilla_local(
     let t = std::time::Instant::now();
     let rows = tokio::task::spawn_blocking(move || {
         if use_catalog {
-            match catalog_search(&q, limit) {
+            // A larger pool than shown, so the ranking can pick the best
+            // matches rather than reorder the first page in album order.
+            let pool = limit.saturating_mul(CATALOG_POOL_FACTOR).clamp(limit, CATALOG_POOL_MAX);
+            match catalog_search(&q, pool) {
                 Ok(mut rows) => {
+                    rank_local_rows(&q, &mut rows);
+                    rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
                     crate::local_playback::fill_missing_covers(&mut rows);
                     return rows;
                 }
@@ -520,6 +525,7 @@ pub(crate) async fn load_cortinilla_local(
             );
         }
         let mut rows = result.tracks;
+        rank_local_rows(&q, &mut rows);
         crate::local_playback::fill_missing_covers(&mut rows);
         rows
     })
@@ -535,6 +541,19 @@ pub(crate) async fn load_cortinilla_local(
 
 /// The catalog's trigram index needs at least three characters.
 const CATALOG_MIN_QUERY_CHARS: usize = 3;
+/// Candidates fetched per shown row, capped, for the relevance ranking.
+const CATALOG_POOL_FACTOR: u64 = 4;
+const CATALOG_POOL_MAX: u64 = 500;
+
+/// Best match first (`qbz_app::search_rank`).
+fn rank_local_rows(query: &str, rows: &mut Vec<qbz_library::LocalTrack>) {
+    qbz_app::search_rank::rank_by_relevance(query, rows, |track| qbz_app::search_rank::TrackText {
+        title: &track.title,
+        artist: &track.artist,
+        album: &track.album,
+        album_artist: track.album_artist.as_deref().unwrap_or(&track.artist),
+    });
+}
 
 /// Local tracks of every enabled source from the catalog, resolved to
 /// playable rows. Blocking (SQLite). `Err` when the catalog cannot answer.
