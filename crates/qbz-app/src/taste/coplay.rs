@@ -55,7 +55,7 @@ impl Play {
 
 /// Co-play identity is always artist + title, so the same song from two
 /// sources (one with an ISRC, one without) is one track.
-fn name_key(artist: &str, title: &str) -> CandidateKey {
+pub(crate) fn name_key(artist: &str, title: &str) -> CandidateKey {
     CandidateKey::Name {
         artist: normalize_artist_key(artist),
         title: normalize_artist_key(title),

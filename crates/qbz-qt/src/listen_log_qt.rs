@@ -184,3 +184,20 @@ pub async fn clear() -> Result<(), String> {
         None => Err("listening history store is not open".to_string()),
     }
 }
+
+/// Listen rows that started at or after `since` (unix seconds), for local
+/// recommendations. Empty while "Listening history" is off or no store is
+/// bound: the switch also stops history from being read.
+pub async fn rows_since(since: i64) -> Vec<qbz_app::listen_log::ListenRow> {
+    let Some(logger) = logger() else {
+        return Vec::new();
+    };
+    if logger.is_paused() {
+        return Vec::new();
+    }
+    let limit = qbz_app::listen_log::store::MAX_EVENTS_PER_READ;
+    logger.events_since(since, limit).await.unwrap_or_else(|e| {
+        log::warn!("[qbz-qt] listen log read failed: {e}");
+        Vec::new()
+    })
+}
