@@ -1637,6 +1637,9 @@ pub(crate) fn apply_favorite_change(kind: &str, id: &str, favorite: bool) {
 /// (`genre_filter_qt`), 1:1 with the Slint `current_genre_filter()` — and the
 /// personalized rails concurrently (mirrors home.rs's `join!`), then map
 /// everything into plain rows.
+/// How far back the Home rails read the listen log.
+const HOME_HISTORY_SECS: i64 = 90 * 24 * 60 * 60;
+
 pub async fn load_home<A>(runtime: &Arc<AppRuntime<A>>) -> Result<DiscoverSections, String>
 where
     A: FrontendAdapter + Send + Sync + 'static,
@@ -1664,6 +1667,20 @@ where
     );
     let response = response.map_err(|e| e.to_string())?;
 
+    // The user's own listening (empty while "Listening history" is off, and
+    // then every rail below keeps its previous order). Favourite artists are
+    // ranked by it once, which orders Top Artists, seeds Artists to Follow
+    // and Spotlight from the artists actually played.
+    let now = qbz_app::listen_log::now_unix();
+    let listens = crate::listen_log_qt::rows_since(now - HOME_HISTORY_SECS).await;
+    let profile = qbz_app::taste::TasteProfile::build(
+        now,
+        &qbz_app::taste::TasteParams::default(),
+        &listens,
+        &[],
+    );
+    let fav_artists = qbz_app::taste::home::rank_by_artist_taste(fav_artists, |a| a.name.as_str(), &profile);
+
     // Wave 2 — the two rails that need a wave-1 (or local-history) seed.
     // Both are silent when their seed is missing: no favorites and no
     // history means no request at all.
@@ -1671,10 +1688,15 @@ where
     // `/album/suggest` only resolves QOBUZ album ids, so a locally-played or
     // Plex album is not eligible as the seed (the same source guard the Slint
     // Radio rail applies; empty source = legacy entry, treated as Qobuz).
-    let seed: Option<(String, String)> = recent_albums
-        .iter()
-        .find(|a| a.source.is_empty() || a.source.eq_ignore_ascii_case("qobuz"))
-        .map(|a| (a.id.clone(), a.title.clone()))
+    // The most played album of the last two weeks leads; without history,
+    // the most recent Qobuz album, then the first favourite.
+    let seed: Option<(String, String)> = qbz_app::taste::home::similar_seed(&listens, now)
+        .or_else(|| {
+            recent_albums
+                .iter()
+                .find(|a| a.source.is_empty() || a.source.eq_ignore_ascii_case("qobuz"))
+                .map(|a| (a.id.clone(), a.title.clone()))
+        })
         .or_else(|| fav_albums.first().map(|a| (a.id.clone(), a.title.clone())))
         .filter(|(id, _)| !id.is_empty());
     let (similar, to_follow) = tokio::join!(
@@ -1692,13 +1714,19 @@ where
     // to exactly this heuristic when cold; this port only has the fallback.
     let recent_ids: std::collections::HashSet<String> =
         recent_albums.iter().map(|a| a.id.clone()).collect();
-    let rediscover: Vec<HomeCard> = fav_albums
+    // With history, albums the user played a lot but not in the last 30
+    // days lead (`taste::home::rediscover_order`).
+    let not_recent: Vec<Album> = fav_albums
         .iter()
         .filter(|a| !recent_ids.contains(&a.id))
-        .take(18)
         .cloned()
-        .map(map_flat_album)
         .collect();
+    let rediscover: Vec<HomeCard> =
+        qbz_app::taste::home::rediscover_order(not_recent, |a| a.id.as_str(), &listens, now)
+            .into_iter()
+            .take(18)
+            .map(map_flat_album)
+            .collect();
 
     let personalized = Personalized {
         favorite_albums: fav_albums

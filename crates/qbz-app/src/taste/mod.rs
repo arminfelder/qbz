@@ -6,6 +6,7 @@
 
 pub mod coplay;
 pub mod dailyq;
+pub mod home;
 pub mod impressions;
 pub mod keys;
 pub mod pick;
