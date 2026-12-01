@@ -2618,8 +2618,9 @@ pub async fn play_track_list_in(
 }
 
 /// When the queue is exhausted and `InfiniteRadio` autoplay is on, build a
-/// smart artist radio seeded by the just-finished track and start it, replacing
-/// the spent queue. Returns `true` when a radio actually started.
+/// smart artist radio from the most recent artist of the finished queue that
+/// resolves to a Qobuz artist, and start it, replacing the spent queue.
+/// Returns `true` when a radio actually started.
 ///
 /// Port of `playback.rs::try_infinite_refill`, including the reason it does not
 /// mirror Tauri literally: Tauri appends the radio and retries `next()`, which
@@ -2640,43 +2641,81 @@ async fn try_infinite_refill(
     if !crate::queue_qt::is_infinite_play() || seed_track_id == 0 {
         return false;
     }
-    let artist_id = match runtime.core().get_track(seed_track_id).await {
-        Ok(track) => match track.performer.as_ref().map(|p| p.id) {
-            Some(id) => id,
-            None => {
-                log::warn!("[qbz-qt] infinite radio: seed track {seed_track_id} has no performer");
-                return false;
+    // The finished queue, most recent first. Its last track may be local,
+    // Plex or Jellyfin, whose id is not a Qobuz id: seeds carry the artist
+    // name and a Qobuz id only when the row has one.
+    let history = runtime.core().get_queue_state_full().await.history;
+    let seeds = qbz_app::taste::infinite::seed_artists(&history, INFINITE_SEED_ARTISTS);
+    if seeds.is_empty() {
+        log::warn!("[qbz-qt] infinite radio: no seed artist in the finished queue");
+        return false;
+    }
+    // One failing seed (no Qobuz match, empty radio, API error) does not end
+    // playback: the next most recent artist is tried.
+    for seed in &seeds {
+        let Some(artist_id) = resolve_seed_artist(runtime, seed).await else {
+            continue;
+        };
+        let tracks = match runtime.core().create_smart_artist_radio(artist_id).await {
+            Ok(tracks) if !tracks.is_empty() => tracks,
+            Ok(_) => {
+                log::info!("[qbz-qt] infinite radio: empty radio for {}", seed.name);
+                continue;
             }
-        },
-        Err(e) => {
-            log::warn!("[qbz-qt] infinite radio: get_track {seed_track_id} failed: {e}");
-            return false;
+            Err(e) => {
+                log::warn!("[qbz-qt] infinite radio: build for {} failed: {e}", seed.name);
+                continue;
+            }
+        };
+        let queue: Vec<QueueTrack> = tracks.iter().map(crate::foryou_qt::to_queue_track).collect();
+        match play_track_list(runtime, queue, 0, false).await {
+            Ok(()) => {
+                log::info!(
+                    "[qbz-qt] infinite radio: chained {} track(s) from {} (artist {artist_id})",
+                    tracks.len(),
+                    seed.name
+                );
+                return true;
+            }
+            Err(e) => log::warn!("[qbz-qt] infinite radio: play for {} failed: {e}", seed.name),
         }
-    };
-    match runtime.core().create_smart_artist_radio(artist_id).await {
-        Ok(tracks) if !tracks.is_empty() => {
-            let queue: Vec<QueueTrack> = tracks
-                .iter()
-                .map(crate::foryou_qt::to_queue_track)
-                .collect();
-            match play_track_list(runtime, queue, 0, false).await {
-                Ok(()) => {
-                    log::info!(
-                        "[qbz-qt] infinite radio: chained {} track(s) from artist {artist_id}",
-                        tracks.len()
-                    );
-                    true
-                }
-                Err(e) => {
-                    log::warn!("[qbz-qt] infinite radio: play failed: {e}");
-                    false
+    }
+    log::warn!("[qbz-qt] infinite radio: none of {} seed artist(s) produced a radio", seeds.len());
+    false
+}
+
+/// How many recent artists infinite play tries before it gives up.
+const INFINITE_SEED_ARTISTS: usize = 3;
+
+/// The Qobuz artist id for a seed: from its Qobuz track when it has one,
+/// else by an exact (folded) name match in a Qobuz artist search.
+async fn resolve_seed_artist(
+    runtime: &Arc<AppRuntime<LoggingAdapter>>,
+    seed: &qbz_app::taste::infinite::SeedArtist,
+) -> Option<u64> {
+    if let Some(track_id) = seed.qobuz_track_id {
+        match runtime.core().get_track(track_id).await {
+            Ok(track) => {
+                if let Some(id) = track.performer.as_ref().map(|p| p.id).filter(|id| *id > 0) {
+                    return Some(id);
                 }
             }
+            Err(e) => log::warn!("[qbz-qt] infinite radio: get_track {track_id} failed: {e}"),
         }
-        Ok(_) => false,
+    }
+    match runtime.core().search_artists(&seed.name, 5, 0, None).await {
+        Ok(page) => {
+            let candidates: Vec<(u64, String)> =
+                page.items.iter().map(|a| (a.id, a.name.clone())).collect();
+            let found = qbz_app::taste::infinite::match_artist(&seed.name, &candidates);
+            if found.is_none() {
+                log::info!("[qbz-qt] infinite radio: no Qobuz artist named {}", seed.name);
+            }
+            found
+        }
         Err(e) => {
-            log::warn!("[qbz-qt] infinite radio: build failed: {e}");
-            false
+            log::warn!("[qbz-qt] infinite radio: artist search for {} failed: {e}", seed.name);
+            None
         }
     }
 }
