@@ -1647,3 +1647,76 @@ fn fixture_one_million_tracks_meets_the_query_shape_gate() {
     assert!(deep_metrics.sql_time <= Duration::from_millis(100));
     assert!(connection_cold.sql_time <= Duration::from_millis(250));
 }
+
+fn named_track(index: usize, title: &str, artist: &str, album_artist: &str, album: &str) -> ProjectedTrack {
+    let mut track = projected(index, SourceKind::Local);
+    track.title = title.to_string();
+    track.artist = artist.to_string();
+    track.album_artist = album_artist.to_string();
+    track.album = album.to_string();
+    track.available = true;
+    track.credits = vec![ArtistCredit {
+        display_name: artist.to_string(),
+        role: CreditRole::TrackArtist,
+        ordinal: 0,
+    }];
+    track
+}
+
+fn track_titles(catalog: &Catalog, search: &str) -> Vec<String> {
+    let mut titles: Vec<String> = collect_all(catalog, &QueryDescriptor::tracks().with_search(search))
+        .into_iter()
+        .map(|row| row.title)
+        .collect();
+    titles.sort();
+    titles
+}
+
+fn search_catalog() -> Catalog {
+    let mut catalog = Catalog::open_in_memory(1).unwrap();
+    catalog
+        .upsert_tracks(&[
+            named_track(1, "Halo", "Beyoncé", "Beyoncé", "I Am... Sasha Fierce"),
+            named_track(2, "The Number of the Beast", "Iron Maiden", "Iron Maiden", "The Number of the Beast"),
+            named_track(3, "Guest Spot", "Somebody Else", "Compilation Star", "Various Hits"),
+            named_track(4, "Highway to Hell", "AC DC", "AC DC", "Highway to Hell"),
+        ])
+        .unwrap();
+    catalog
+}
+
+#[test]
+fn search_ignores_accents_in_both_directions() {
+    let catalog = search_catalog();
+    assert_eq!(track_titles(&catalog, "beyonce"), vec!["Halo"]);
+    assert_eq!(track_titles(&catalog, "BEYONCÉ"), vec!["Halo"]);
+}
+
+#[test]
+fn search_words_match_in_any_column_and_order() {
+    let catalog = search_catalog();
+    assert_eq!(track_titles(&catalog, "maiden number"), vec!["The Number of the Beast"]);
+    assert_eq!(track_titles(&catalog, "number maiden"), vec!["The Number of the Beast"]);
+    assert!(track_titles(&catalog, "maiden zebra").is_empty(), "every long word must match");
+}
+
+#[test]
+fn search_finds_the_album_artist() {
+    let catalog = search_catalog();
+    assert_eq!(track_titles(&catalog, "compilation star"), vec!["Guest Spot"]);
+}
+
+#[test]
+fn short_words_are_skipped_or_matched_as_a_phrase() {
+    let catalog = search_catalog();
+    // "to" is too short for the trigram index; "hell" carries the query.
+    assert_eq!(track_titles(&catalog, "to hell"), vec!["Highway to Hell"]);
+    // Only short words: the whole query is one phrase, as before.
+    assert_eq!(track_titles(&catalog, "ac dc"), vec!["Highway to Hell"]);
+}
+
+#[test]
+fn quotes_in_a_query_are_not_fts_syntax() {
+    let catalog = search_catalog();
+    assert!(track_titles(&catalog, "say \"halo\" now").is_empty());
+}
