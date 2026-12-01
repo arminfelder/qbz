@@ -1021,7 +1021,7 @@ pub async fn live(runtime: &Arc<AppRuntime<LoggingAdapter>>, query: &str, versio
     // network must not wait on SQLite. A slow or unreachable Qobuz still
     // yields a local-only dropdown, which is the whole point offline.
     let (results, local_rows) = tokio::join!(
-        runtime.core().search_all(&q, &bl, &abl),
+        bounded(DROPDOWN_SEARCH_TIMEOUT, runtime.core().search_all(&q, &bl, &abl)),
         crate::search_local::load_cortinilla_local(q.clone(), caps.fetch_limit(), true),
     );
     // A Qobuz failure DEGRADES to a local-only payload instead of discarding
@@ -1906,7 +1906,7 @@ async fn imm_load(
     let q_local = q.clone();
     let limit = caps.fetch_limit();
     let (results, local_rows) = tokio::join!(
-        runtime.core().search_all(&q, &bl, &abl),
+        bounded(DROPDOWN_SEARCH_TIMEOUT, runtime.core().search_all(&q, &bl, &abl)),
         crate::search_local::load_cortinilla_local(q_local, limit, false),
     );
     let mut data = match results {
@@ -2261,6 +2261,24 @@ fn next_page_version() -> u64 {
     PAGE_VERSION.fetch_add(1, Ordering::SeqCst) + 1
 }
 
+/// The dropdown and immersive search give up on Qobuz after this and show
+/// the local rows alone.
+const DROPDOWN_SEARCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+/// The results page waits longer: the user asked for it explicitly.
+const PAGE_SEARCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Bound a Qobuz call. A timeout becomes an `Err`, so callers take the path
+/// they already take for a network error.
+async fn bounded<T, E: std::fmt::Display>(
+    limit: std::time::Duration,
+    call: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(limit, call).await {
+        Ok(result) => result.map_err(|e| e.to_string()),
+        Err(_) => Err(format!("timed out after {} ms", limit.as_millis())),
+    }
+}
+
 /// Start a results-page request: its version, taken by the dispatcher
 /// before the task is spawned, so requests are ordered as the user made
 /// them (the `begin_live` rule).
@@ -2483,7 +2501,7 @@ async fn submit_page(
     // Blacklist filtering happens INSIDE search_all (`search.rs:1056-1059`).
     let (bl, abl) = blacklist_snapshots();
     let (results, local_rows) = tokio::join!(
-        runtime.core().search_all(&q, &bl, &abl),
+        bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_all(&q, &bl, &abl)),
         crate::search_local::load_cortinilla_local(q.clone(), 136, false),
     );
     if !is_current_page_version(version) {
@@ -2890,10 +2908,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
     let (bl, abl) = blacklist_snapshots();
 
     match tab {
-        1 => match runtime
-            .core()
-            .search_albums(&query, PAGE_SIZE, offset, search_type.as_deref())
-            .await
+        1 => match bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_albums(&query, PAGE_SIZE, offset, search_type.as_deref())).await
         {
             Ok(page) => {
                 let mut rows: Vec<CardRow> = page
@@ -2926,10 +2941,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
             }
             Err(e) => log::error!("[qbz-qt] search load-more albums failed: {e}"),
         },
-        2 => match runtime
-            .core()
-            .search_tracks(&query, PAGE_SIZE, offset, search_type.as_deref())
-            .await
+        2 => match bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_tracks(&query, PAGE_SIZE, offset, search_type.as_deref())).await
         {
             Ok(page) => {
                 let mut rows: Vec<TrackRow> = page
@@ -2962,10 +2974,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
             }
             Err(e) => log::error!("[qbz-qt] search load-more tracks failed: {e}"),
         },
-        3 => match runtime
-            .core()
-            .search_artists(&query, PAGE_SIZE, offset, search_type.as_deref())
-            .await
+        3 => match bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_artists(&query, PAGE_SIZE, offset, search_type.as_deref())).await
         {
             Ok(page) => {
                 // Artist axis ONLY — the reference filters this category on
@@ -3000,10 +3009,7 @@ pub async fn load_more(runtime: &Arc<AppRuntime<LoggingAdapter>>, tab: i32, vers
             }
             Err(e) => log::error!("[qbz-qt] search load-more artists failed: {e}"),
         },
-        4 => match runtime
-            .core()
-            .search_playlists(&query, PAGE_SIZE, offset)
-            .await
+        4 => match bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_playlists(&query, PAGE_SIZE, offset)).await
         {
             Ok(page) => {
                 let mut rows: Vec<PlaylistRow> = page.items.iter().map(map_playlist).collect();
@@ -3056,10 +3062,7 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
     let (bl, abl) = blacklist_snapshots();
 
     // Albums.
-    if let Ok(page) = runtime
-        .core()
-        .search_albums(&query, PAGE_SIZE, 0, search_type.as_deref())
-        .await
+    if let Ok(page) = bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_albums(&query, PAGE_SIZE, 0, search_type.as_deref())).await
     {
         let mut rows: Vec<CardRow> = page
             .items
@@ -3085,10 +3088,7 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
         }
     }
     // Tracks.
-    if let Ok(page) = runtime
-        .core()
-        .search_tracks(&query, PAGE_SIZE, 0, search_type.as_deref())
-        .await
+    if let Ok(page) = bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_tracks(&query, PAGE_SIZE, 0, search_type.as_deref())).await
     {
         let mut rows: Vec<TrackRow> = page
             .items
@@ -3114,10 +3114,7 @@ pub async fn filter_changed(runtime: &Arc<AppRuntime<LoggingAdapter>>, index: i3
         }
     }
     // Artists (the API takes the search_type too, 1:1 the Slint filter).
-    if let Ok(page) = runtime
-        .core()
-        .search_artists(&query, PAGE_SIZE, 0, search_type.as_deref())
-        .await
+    if let Ok(page) = bounded(PAGE_SEARCH_TIMEOUT, runtime.core().search_artists(&query, PAGE_SIZE, 0, search_type.as_deref())).await
     {
         let mut rows: Vec<ArtistRow> = page
             .items
@@ -3155,6 +3152,24 @@ mod tests {
             top: None,
             sections: Vec::new(),
         }
+    }
+
+    #[tokio::test]
+    async fn a_slow_qobuz_call_times_out_into_an_error() {
+        let slow = async {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            Ok::<u32, String>(1)
+        };
+        let result = bounded(std::time::Duration::from_millis(20), slow).await;
+        assert_eq!(result, Err("timed out after 20 ms".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_fast_qobuz_call_passes_through() {
+        let ok = bounded(std::time::Duration::from_secs(1), async { Ok::<u32, String>(7) }).await;
+        assert_eq!(ok, Ok(7));
+        let failed = bounded(std::time::Duration::from_secs(1), async { Err::<u32, &str>("offline") }).await;
+        assert_eq!(failed, Err("offline".to_string()));
     }
 
     #[test]
