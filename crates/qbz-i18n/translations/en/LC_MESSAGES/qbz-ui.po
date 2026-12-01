@@ -3451,3 +3451,69 @@ msgstr "QConnect hardening"
 
 msgid "More stable performance, particularly bug fixes, issues that were preventing an official-style implementation, mismatched queues, and crashes. This feature is undergoing continuous improvement."
 msgstr "More stable performance, particularly bug fixes, issues that were preventing an official-style implementation, mismatched queues, and crashes. This feature is undergoing continuous improvement."
+
+msgid "Recommendations"
+msgstr "Recommendations"
+
+msgid "SOURCES"
+msgstr "SOURCES"
+
+msgid "Qobuz suggestions"
+msgstr "Qobuz suggestions"
+
+msgid "New music that Qobuz suggests for your recent listening."
+msgstr "New music that Qobuz suggests for your recent listening."
+
+msgid "My listening sessions"
+msgstr "My listening sessions"
+
+msgid "Tracks you often play together with what you listened to lately, from the listening history on this device."
+msgstr "Tracks you often play together with what you listened to lately, from the listening history on this device."
+
+msgid "Without Qobuz suggestions, mixes contain only tracks you have played before."
+msgstr "Without Qobuz suggestions, mixes contain only tracks you have played before."
+
+msgid "MIX BALANCE"
+msgstr "MIX BALANCE"
+
+msgid "Comfort or discovery"
+msgstr "Comfort or discovery"
+
+msgid "The largest share of a mix that may come from your own listening sessions. Lower brings more new music."
+msgstr "The largest share of a mix that may come from your own listening sessions. Lower brings more new music."
+
+msgid "Tracks per artist"
+msgstr "Tracks per artist"
+
+msgid "The most tracks by one artist in a mix."
+msgstr "The most tracks by one artist in a mix."
+
+msgid "Artist variety"
+msgstr "Artist variety"
+
+msgid "How strongly a mix spreads its tracks across different artists."
+msgstr "How strongly a mix spreads its tracks across different artists."
+
+msgid "Skip recently played"
+msgstr "Skip recently played"
+
+msgid "Leave out tracks you played within this time."
+msgstr "Leave out tracks you played within this time."
+
+msgid "These settings apply to DailyQ."
+msgstr "These settings apply to DailyQ."
+
+msgid "Medium"
+msgstr "Medium"
+
+msgid "High"
+msgstr "High"
+
+msgid "Last 24 hours"
+msgstr "Last 24 hours"
+
+msgid "Last 7 days"
+msgstr "Last 7 days"
+
+msgid "Last 30 days"
+msgstr "Last 30 days"

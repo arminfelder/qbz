@@ -17,6 +17,7 @@
 //   8 Flatpak/Snap   -> SandboxSettings.qml (only on a sandboxed install)
 //   9 Import/Export  -> ImportExportSettings.qml (index 9 keeps the
 //                       persisted section numbers of 0-8 stable)
+//  14 Recommendations -> RecommendationSettings.qml
 //
 // The sub-nav ORDER (2026-09-13) is not the index order: Audio, Playback,
 // Appearance, Navigation, Local Library, Offline, Integrations, Updates,
@@ -83,6 +84,7 @@ Item {
         { label: QbzSession.tr("Local Library", QbzSession.trRev), section: 4 },
         { label: QbzSession.tr("Offline", QbzSession.trRev), section: 3 },
         { label: QbzSession.tr("Integrations", QbzSession.trRev), section: 6 },
+        { label: QbzSession.tr("Recommendations", QbzSession.trRev), section: 14 },
         { label: QbzSession.tr("Updates", QbzSession.trRev), section: 12 },
         { label: QbzSession.tr("Blacklist", QbzSession.trRev), section: 5 },
         { label: QbzSession.tr("Storage", QbzSession.trRev), section: 13 },
@@ -313,6 +315,12 @@ Item {
                         label: QbzSession.tr("Integrations", QbzSession.trRev)
                         active: root.section === 6
                         onClicked: QbzBridge.settingsSetSection(6)
+                    }
+                    SubNavItem {
+                        name: "wand-sparkles"
+                        label: QbzSession.tr("Recommendations", QbzSession.trRev)
+                        active: root.section === 14
+                        onClicked: QbzBridge.settingsSetSection(14)
                     }
                     SubNavItem {
                         name: "refresh-cw"
@@ -572,6 +580,15 @@ Item {
                             panelIndex: 5
                             sourceComponent: Component {
                                 BlacklistSettings { kioskHost: root.kioskHost;
+                                    width: parent.width
+                                    doc: root.doc
+                                }
+                            }
+                        }
+                        Panel {
+                            panelIndex: 14
+                            sourceComponent: Component {
+                                RecommendationSettings { kioskHost: root.kioskHost;
                                     width: parent.width
                                     doc: root.doc
                                 }

@@ -7782,3 +7782,66 @@ msgstr "Renforcement de QConnect"
 
 msgid "More stable performance, particularly bug fixes, issues that were preventing an official-style implementation, mismatched queues, and crashes. This feature is undergoing continuous improvement."
 msgstr "Un fonctionnement plus stable : corrections de bugs, problèmes qui empêchaient une implémentation à la manière du client officiel, files d'attente qui ne correspondaient pas et plantages. Cette fonction est en amélioration continue."
+
+msgid "SOURCES"
+msgstr "SOURCES"
+
+msgid "Qobuz suggestions"
+msgstr "Suggestions Qobuz"
+
+msgid "New music that Qobuz suggests for your recent listening."
+msgstr "Nouvelle musique suggérée par Qobuz d'après vos écoutes récentes."
+
+msgid "My listening sessions"
+msgstr "Mes sessions d'écoute"
+
+msgid "Tracks you often play together with what you listened to lately, from the listening history on this device."
+msgstr "Titres que vous écoutez souvent avec vos écoutes récentes, d'après l'historique d'écoute de cet appareil."
+
+msgid "Without Qobuz suggestions, mixes contain only tracks you have played before."
+msgstr "Sans les suggestions Qobuz, les mix ne contiennent que des titres déjà écoutés."
+
+msgid "MIX BALANCE"
+msgstr "ÉQUILIBRE DU MIX"
+
+msgid "Comfort or discovery"
+msgstr "Confort ou découverte"
+
+msgid "The largest share of a mix that may come from your own listening sessions. Lower brings more new music."
+msgstr "La part maximale d'un mix pouvant provenir de vos propres sessions d'écoute. Plus bas apporte plus de nouveautés."
+
+msgid "Tracks per artist"
+msgstr "Titres par artiste"
+
+msgid "The most tracks by one artist in a mix."
+msgstr "Le nombre maximal de titres d'un même artiste dans un mix."
+
+msgid "Artist variety"
+msgstr "Variété d'artistes"
+
+msgid "How strongly a mix spreads its tracks across different artists."
+msgstr "Dans quelle mesure un mix répartit ses titres entre différents artistes."
+
+msgid "Skip recently played"
+msgstr "Ignorer les écoutes récentes"
+
+msgid "Leave out tracks you played within this time."
+msgstr "Exclure les titres écoutés pendant cette période."
+
+msgid "These settings apply to DailyQ."
+msgstr "Ces réglages s'appliquent à DailyQ."
+
+msgid "Medium"
+msgstr "Moyenne"
+
+msgid "High"
+msgstr "Élevée"
+
+msgid "Last 24 hours"
+msgstr "Dernières 24 heures"
+
+msgid "Last 7 days"
+msgstr "7 derniers jours"
+
+msgid "Last 30 days"
+msgstr "30 derniers jours"

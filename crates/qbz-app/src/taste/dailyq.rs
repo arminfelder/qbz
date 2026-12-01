@@ -2,29 +2,27 @@
 //!
 //! Two sources go into the engine: the Qobuz `/dynamic/suggest` list (new
 //! music) and co-play from the listen log (session neighbours of what the
-//! user played lately). Co-play tracks are capped at [`FAMILIAR_SHARE`] of
-//! the mix, so the mix still brings new music. The engine adds blacklist
-//! exclusion, the skip penalty and artist spread.
+//! user played lately). [`RecoPrefs`] selects the sources and sets the
+//! familiar share, artist spread and repeat window. The engine adds
+//! blacklist exclusion and the skip penalty.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use qbz_models::source::carries_qobuz_track_id;
 use qbz_models::{Track, TrackToAnalyse};
 use qbz_reco_engine::{
-    Candidate, CandidateKey, DiversityParams, Engine, Exclusions, LinearRanker, Request,
-    Resolver, RetrieveError, Retriever, Scored, Seed, Signal,
+    Candidate, CandidateKey, Engine, Exclusions, LinearRanker, Request, Resolver,
+    RetrieveError, Retriever, Scored, Seed, Signal,
 };
 use qbz_text_utils::artist_key::normalize_artist_key;
 
 use super::coplay::{name_key, CoPlayIndex, CoPlayRetriever};
+use super::prefs::RecoPrefs;
 use crate::listen_log::{is_play, ListenRow};
 
 pub const DAILY_COUNT: usize = 50;
-pub const FAMILIAR_SHARE: f32 = 0.3;
-/// Tracks played this recently are not in the mix.
-pub const RECENT_EXCLUSION_SECS: i64 = 24 * 60 * 60;
 /// Below this many engine results, the plain Qobuz list is used instead.
 pub const MIN_ENGINE_RESULTS: usize = 10;
 const COPLAY_SEEDS: usize = 20;
@@ -55,29 +53,37 @@ pub struct DailyInputs {
     pub now: i64,
 }
 
-pub async fn build_daily<Q: QobuzTracks>(qobuz: &Q, inputs: DailyInputs) -> Vec<Track> {
-    let suggestions = qobuz
-        .suggest(&inputs.listened_ids, &inputs.analysed, DAILY_COUNT as u32)
-        .await;
-    let exclusions = exclusions(&inputs);
+pub async fn build_daily<Q: QobuzTracks>(
+    qobuz: &Q,
+    inputs: DailyInputs,
+    prefs: &RecoPrefs,
+) -> Vec<Track> {
+    let prefs = prefs.clone().normalized();
+    let suggestions = if prefs.use_qobuz_suggestions {
+        qobuz
+            .suggest(&inputs.listened_ids, &inputs.analysed, DAILY_COUNT as u32)
+            .await
+    } else {
+        Vec::new()
+    };
+    let exclusions = exclusions(&inputs, prefs.repeat_window.seconds());
 
-    let index = Arc::new(CoPlayIndex::build(&inputs.listens));
-    let retrievers: Vec<Arc<dyn Retriever>> = vec![
-        Arc::new(SuggestList {
+    let mut retrievers: Vec<Arc<dyn Retriever>> = Vec::new();
+    if prefs.use_qobuz_suggestions {
+        retrievers.push(Arc::new(SuggestList {
             tracks: suggestions.clone(),
-        }),
-        Arc::new(CoPlayRetriever::new(index)),
-    ];
-    let engine = Engine::new(
-        retrievers,
-        Box::new(LinearRanker::default()),
-        DiversityParams::default(),
-    );
+        }));
+    }
+    if prefs.use_listening_sessions {
+        let index = Arc::new(CoPlayIndex::build(&inputs.listens));
+        retrievers.push(Arc::new(CoPlayRetriever::new(index)));
+    }
+    let engine = Engine::new(retrievers, Box::new(LinearRanker::default()), prefs.diversity());
     let request = Request {
         seeds: recent_play_seeds(&inputs.listens),
         count: DAILY_COUNT,
         per_retriever_limit: DAILY_COUNT * 2,
-        max_share: BTreeMap::from([(Signal::CoPlay, FAMILIAR_SHARE)]),
+        max_share: prefs.max_share(),
     };
     let resolver = DailyResolver::new(qobuz, &suggestions, &inputs.listens);
     let results = engine.recommend(&request, &exclusions, &resolver).await;
@@ -87,7 +93,7 @@ pub async fn build_daily<Q: QobuzTracks>(qobuz: &Q, inputs: DailyInputs) -> Vec<
         results.len()
     );
 
-    if results.len() < MIN_ENGINE_RESULTS {
+    if results.len() < MIN_ENGINE_RESULTS && prefs.use_qobuz_suggestions {
         return suggestions
             .into_iter()
             .filter(|track| !exclusions.artist_keys.contains(&track_artist_key(track)))
@@ -96,16 +102,21 @@ pub async fn build_daily<Q: QobuzTracks>(qobuz: &Q, inputs: DailyInputs) -> Vec<
     results.into_iter().map(|r| r.playable).collect()
 }
 
-fn exclusions(inputs: &DailyInputs) -> Exclusions {
+/// `repeat_window_secs == 0` excludes no tracks.
+fn exclusions(inputs: &DailyInputs, repeat_window_secs: i64) -> Exclusions {
     let artist_keys = inputs
         .blacklisted_artists
         .iter()
         .map(|name| normalize_artist_key(name))
         .filter(|key| !key.is_empty())
         .collect();
-    let since = inputs.now - RECENT_EXCLUSION_SECS;
     let mut tracks = HashSet::new();
-    for row in inputs.listens.iter().filter(|row| row.started_at >= since) {
+    let since = inputs.now - repeat_window_secs;
+    let recent = inputs
+        .listens
+        .iter()
+        .filter(|row| repeat_window_secs > 0 && row.started_at >= since);
+    for row in recent {
         if !is_play(row.played_ms, row.duration_ms) {
             continue;
         }
@@ -348,11 +359,13 @@ mod tests {
             suggestions: suggestions(60),
             catalog,
         };
-        let mix = build_daily(&qobuz, inputs(listens, &[])).await;
+        let prefs = RecoPrefs::default();
+        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
         assert_eq!(mix.len(), DAILY_COUNT);
         let familiar = mix.iter().filter(|t| t.title.starts_with("Old")).count();
         assert!(familiar > 0, "co-play contributed nothing");
-        assert!(familiar <= (DAILY_COUNT as f32 * FAMILIAR_SHARE) as usize, "{familiar}");
+        let cap = DAILY_COUNT * usize::from(prefs.familiar_percent) / 100;
+        assert!(familiar <= cap, "{familiar}");
     }
 
     #[tokio::test]
@@ -365,11 +378,59 @@ mod tests {
             suggestions: fresh,
             catalog,
         };
-        let mix = build_daily(&qobuz, inputs(listens, &["NEW 1"])).await;
+        let mix = build_daily(&qobuz, inputs(listens, &["NEW 1"]), &RecoPrefs::default()).await;
         let titles: Vec<&str> = mix.iter().map(|t| t.title.as_str()).collect();
         assert!(!titles.contains(&"Seed song"));
         assert!(!titles.contains(&"Fresh 0"));
         assert!(!titles.contains(&"Fresh 1"));
+    }
+
+    #[tokio::test]
+    async fn zero_familiar_share_gives_only_new_tracks() {
+        let (listens, catalog) = history();
+        let qobuz = FakeQobuz {
+            suggestions: suggestions(60),
+            catalog,
+        };
+        let prefs = RecoPrefs {
+            familiar_percent: 0,
+            ..RecoPrefs::default()
+        };
+        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
+        assert!(mix.iter().all(|t| t.title.starts_with("Fresh")));
+    }
+
+    #[tokio::test]
+    async fn sessions_only_never_asks_qobuz_for_suggestions() {
+        let (listens, catalog) = history();
+        let qobuz = FakeQobuz {
+            suggestions: suggestions(60),
+            catalog,
+        };
+        let prefs = RecoPrefs {
+            use_qobuz_suggestions: false,
+            ..RecoPrefs::default()
+        };
+        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
+        assert!(!mix.is_empty());
+        assert!(mix.iter().all(|t| t.title.starts_with("Old")));
+    }
+
+    #[tokio::test]
+    async fn repeat_window_off_keeps_recently_played_tracks() {
+        let (listens, catalog) = history();
+        let mut fresh = suggestions(60);
+        fresh.insert(0, track(1, "Seed", "Seed song"));
+        let qobuz = FakeQobuz {
+            suggestions: fresh,
+            catalog,
+        };
+        let prefs = RecoPrefs {
+            repeat_window: super::super::prefs::RepeatWindow::Off,
+            ..RecoPrefs::default()
+        };
+        let mix = build_daily(&qobuz, inputs(listens, &[]), &prefs).await;
+        assert!(mix.iter().any(|t| t.title == "Seed song"));
     }
 
     #[tokio::test]
@@ -378,7 +439,7 @@ mod tests {
             suggestions: suggestions(5),
             catalog: Vec::new(),
         };
-        let mix = build_daily(&qobuz, inputs(Vec::new(), &["New 2"])).await;
+        let mix = build_daily(&qobuz, inputs(Vec::new(), &["New 2"]), &RecoPrefs::default()).await;
         let titles: Vec<&str> = mix.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, vec!["Fresh 0", "Fresh 1", "Fresh 3", "Fresh 4"]);
     }
