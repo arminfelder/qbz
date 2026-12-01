@@ -3999,6 +3999,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "qbz-audio-features"
+version = "2.1.2"
+dependencies = [
+ "ebur128",
+ "log",
+ "rustfft",
+ "symphonia",
+ "tempfile",
+]
+
+[[package]]
 name = "qbz-cache"
 version = "0.1.0"
 dependencies = [

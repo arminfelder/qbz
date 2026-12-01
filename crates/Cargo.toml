@@ -8,6 +8,8 @@ members = [
     "qbz-theme",
     "qbz-models",
     "qbz-audio",
+    # Content features for recommendations (tempo, loudness, chroma, key).
+    "qbz-audio-features",
     "qbz-player",
     "qbz-qobuz",
     "qbz-radio",
