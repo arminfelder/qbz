@@ -15,12 +15,13 @@ use async_trait::async_trait;
 use qbz_models::source::carries_qobuz_track_id;
 use qbz_models::{Track, TrackToAnalyse};
 use qbz_reco_engine::{
-    Candidate, CandidateKey, Engine, Exclusions, LinearRanker, Request, Resolver,
-    RetrieveError, Retriever, Scored, Seed, Signal,
+    Candidate, CandidateKey, Engine, Exclusions, Ranker, Request, Resolver, RetrieveError,
+    Retriever, Scored, Seed, Signal,
 };
 use qbz_text_utils::artist_key::normalize_artist_key;
 
 use super::coplay::{name_key, CoPlayIndex, CoPlayRetriever};
+use super::impressions::Impression;
 use super::prefs::RecoPrefs;
 use crate::listen_log::{is_play, ListenRow};
 
@@ -83,12 +84,22 @@ impl MixKind {
     }
 }
 
+/// The mix plus what the engine showed, for learning
+/// ([`super::impressions`]). The plain-suggestions fallback shows no
+/// impressions: no ranking was made.
+pub struct MixResult {
+    pub tracks: Vec<Track>,
+    pub impressions: Vec<Impression>,
+}
+
+/// `ranker` is usually a `BlendedRanker` fitted on past impressions.
 pub async fn build_mix<Q: QobuzTracks>(
     qobuz: &Q,
     inputs: MixInputs,
     prefs: &RecoPrefs,
     kind: MixKind,
-) -> Vec<Track> {
+    ranker: Box<dyn Ranker>,
+) -> MixResult {
     let prefs = prefs.clone().normalized();
     let suggestions = if prefs.use_qobuz_suggestions {
         qobuz
@@ -109,7 +120,7 @@ pub async fn build_mix<Q: QobuzTracks>(
         let index = Arc::new(CoPlayIndex::build(&inputs.listens));
         retrievers.push(Arc::new(CoPlayRetriever::new(index)));
     }
-    let engine = Engine::new(retrievers, Box::new(LinearRanker::default()), prefs.diversity());
+    let engine = Engine::new(retrievers, ranker, prefs.diversity());
     let request = Request {
         seeds: kind.seeds(&inputs.listens, inputs.now),
         count: MIX_COUNT,
@@ -125,12 +136,27 @@ pub async fn build_mix<Q: QobuzTracks>(
     );
 
     if results.len() < MIN_ENGINE_RESULTS && prefs.use_qobuz_suggestions {
-        return suggestions
+        let tracks = suggestions
             .into_iter()
             .filter(|track| !exclusions.artist_keys.contains(&track_artist_key(track)))
             .collect();
+        return MixResult {
+            tracks,
+            impressions: Vec::new(),
+        };
     }
-    results.into_iter().map(|r| r.playable).collect()
+    let impressions = results
+        .iter()
+        .map(|r| Impression {
+            artist: r.candidate.artist.clone(),
+            title: r.candidate.title.clone(),
+            signals: r.candidate.signals.clone(),
+        })
+        .collect();
+    MixResult {
+        tracks: results.into_iter().map(|r| r.playable).collect(),
+        impressions,
+    }
 }
 
 /// `repeat_window_secs == 0` excludes no tracks.
@@ -321,6 +347,10 @@ mod tests {
     const MIN: i64 = 60;
     const NOW: i64 = 100 * 24 * 60 * MIN;
 
+    fn prior() -> Box<dyn Ranker> {
+        Box::new(qbz_reco_engine::LinearRanker::default())
+    }
+
     fn track(id: u64, artist: &str, title: &str) -> Track {
         Track {
             id,
@@ -422,7 +452,7 @@ mod tests {
             catalog,
         };
         let prefs = RecoPrefs::default();
-        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily, prior()).await.tracks;
         assert_eq!(mix.len(), MIX_COUNT);
         let familiar = mix.iter().filter(|t| t.title.starts_with("Old")).count();
         assert!(familiar > 0, "co-play contributed nothing");
@@ -440,7 +470,7 @@ mod tests {
             suggestions: fresh,
             catalog,
         };
-        let mix = build_mix(&qobuz, inputs(listens, &["NEW 1"]), &RecoPrefs::default(), MixKind::Daily).await;
+        let mix = build_mix(&qobuz, inputs(listens, &["NEW 1"]), &RecoPrefs::default(), MixKind::Daily, prior()).await.tracks;
         let titles: Vec<&str> = mix.iter().map(|t| t.title.as_str()).collect();
         assert!(!titles.contains(&"Seed song"));
         assert!(!titles.contains(&"Fresh 0"));
@@ -458,7 +488,7 @@ mod tests {
             familiar_percent: 0,
             ..RecoPrefs::default()
         };
-        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily, prior()).await.tracks;
         assert!(mix.iter().all(|t| t.title.starts_with("Fresh")));
     }
 
@@ -473,7 +503,7 @@ mod tests {
             use_qobuz_suggestions: false,
             ..RecoPrefs::default()
         };
-        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily, prior()).await.tracks;
         assert!(!mix.is_empty());
         assert!(mix.iter().all(|t| t.title.starts_with("Old")));
     }
@@ -491,7 +521,7 @@ mod tests {
             repeat_window: super::super::prefs::RepeatWindow::Off,
             ..RecoPrefs::default()
         };
-        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily).await;
+        let mix = build_mix(&qobuz, inputs(listens, &[]), &prefs, MixKind::Daily, prior()).await.tracks;
         assert!(mix.iter().any(|t| t.title == "Seed song"));
     }
 
@@ -540,10 +570,23 @@ mod tests {
             suggestions: fresh,
             catalog,
         };
-        let daily = build_mix(&qobuz, inputs(listens.clone(), &[]), &RecoPrefs::default(), MixKind::Daily).await;
-        let weekly = build_mix(&qobuz, inputs(listens, &[]), &RecoPrefs::default(), MixKind::Weekly).await;
+        let daily = build_mix(&qobuz, inputs(listens.clone(), &[]), &RecoPrefs::default(), MixKind::Daily, prior()).await.tracks;
+        let weekly = build_mix(&qobuz, inputs(listens, &[]), &RecoPrefs::default(), MixKind::Weekly, prior()).await.tracks;
         assert!(daily.iter().any(|t| t.title == "played on monday"));
         assert!(!weekly.iter().any(|t| t.title == "played on monday"));
+    }
+
+    #[tokio::test]
+    async fn engine_results_come_with_their_impressions() {
+        let (listens, catalog) = history();
+        let qobuz = FakeQobuz {
+            suggestions: suggestions(60),
+            catalog,
+        };
+        let result = build_mix(&qobuz, inputs(listens, &[]), &RecoPrefs::default(), MixKind::Daily, prior()).await;
+        assert_eq!(result.impressions.len(), result.tracks.len());
+        let familiar = result.impressions.iter().find(|i| i.title.starts_with("Old")).unwrap();
+        assert!(familiar.signals.contains_key(&Signal::CoPlay));
     }
 
     #[tokio::test]
@@ -552,7 +595,7 @@ mod tests {
             suggestions: suggestions(5),
             catalog: Vec::new(),
         };
-        let mix = build_mix(&qobuz, inputs(Vec::new(), &["New 2"]), &RecoPrefs::default(), MixKind::Daily).await;
+        let mix = build_mix(&qobuz, inputs(Vec::new(), &["New 2"]), &RecoPrefs::default(), MixKind::Daily, prior()).await.tracks;
         let titles: Vec<&str> = mix.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, vec!["Fresh 0", "Fresh 1", "Fresh 3", "Fresh 4"]);
     }
