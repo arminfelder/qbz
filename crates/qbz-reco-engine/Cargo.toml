@@ -1,0 +1,16 @@
+[package]
+name = "qbz-reco-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "QBZ's own recommendation engine: retrieve, rank, diversify, resolve. Frontend-agnostic (ADR-006)."
+
+[dependencies]
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+log = { workspace = true }
+qbz-text-utils = { path = "../qbz-text-utils" }
+
+[dev-dependencies]
+tokio = { workspace = true }

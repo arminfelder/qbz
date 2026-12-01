@@ -4536,6 +4536,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "qbz-reco-engine"
+version = "2.1.2"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "log",
+ "qbz-text-utils",
+ "tokio",
+]
+
+[[package]]
 name = "qbz-rip"
 version = "2.1.2"
 dependencies = [

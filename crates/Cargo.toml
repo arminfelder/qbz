@@ -47,6 +47,9 @@ members = [
     "qbz-music-link",
     "qbz-reco",
     "qbz-external-reco",
+    # QBZ's own recommendation engine (retrieve, rank, diversify, resolve).
+    # Frontend-agnostic: no Qobuz, no catalog, no Qt (ADR-006).
+    "qbz-reco-engine",
     "qbz-log",
     "qbzd",
     "qbz-qt",
