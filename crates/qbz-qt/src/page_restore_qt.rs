@@ -512,9 +512,10 @@ pub fn restore(page: &Page) -> bool {
                 return false;
             }
             let tab = page.arg_i64("tab").clamp(0, 16) as i32;
+            let version = crate::search_qt::begin_page();
             let runtime = crate::app();
             crate::spawn(async move {
-                crate::search_qt::submit(&runtime, &query, Some(tab)).await;
+                crate::search_qt::submit(&runtime, &query, Some(tab), version).await;
             });
             true
         }
