@@ -8,6 +8,7 @@ pub mod coplay;
 pub mod dailyq;
 pub mod impressions;
 pub mod keys;
+pub mod own_history;
 pub mod pick;
 pub mod prefs;
 pub mod profile;

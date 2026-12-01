@@ -136,10 +136,14 @@ pub struct LocalHistory {
     pub played_track_ids: HashSet<u64>,
     /// Albums played in-app (the local "already heard albums" set).
     pub played_album_ids: HashSet<String>,
+    /// The user's most played artists in-app, best first. Seeds the
+    /// similar-artist rows when the external account has no top artists yet.
+    pub top_artist_names: Vec<String>,
 }
 
 /// External listening signal (normalized) for the "not heard / not scrobbled"
 /// filters. Gathered ONCE per build and shared across the per-row builders.
+/// In-app plays join it through [`ExtHistory::add_own_listen`].
 #[derive(Debug, Clone, Default)]
 pub struct ExtHistory {
     /// Normalized artist names the user has listened to (Last.fm + LB).
@@ -148,4 +152,49 @@ pub struct ExtHistory {
     pub track_keys: HashSet<String>,
     /// Normalized "artist|album" keys (scrobbled-album set).
     pub album_keys: HashSet<String>,
+}
+
+impl ExtHistory {
+    /// Count an in-app play as heard, with the same normalization as the
+    /// Last.fm / ListenBrainz entries, so a track heard only in QBZ is not
+    /// recommended back.
+    pub fn add_own_listen(&mut self, artist: &str, title: &str, album: Option<&str>) {
+        let artist_key = crate::matching::normalize(artist);
+        if artist_key.is_empty() {
+            return;
+        }
+        self.artist_names.insert(artist_key.clone());
+        self.track_keys
+            .insert(format!("{artist_key}|{}", crate::matching::normalize(title)));
+        if let Some(album) = album.filter(|a| !a.trim().is_empty()) {
+            self.album_keys
+                .insert(format!("{artist_key}|{}", crate::matching::normalize(album)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod own_history_tests {
+    use super::*;
+
+    #[test]
+    fn own_listens_use_the_external_key_format() {
+        let mut history = ExtHistory::default();
+        history.add_own_listen("Beyoncé", "Halo", Some("I Am... Sasha Fierce"));
+        let artist = crate::matching::normalize("Beyoncé");
+        assert!(history.artist_names.contains(&artist));
+        assert!(history
+            .track_keys
+            .contains(&format!("{artist}|{}", crate::matching::normalize("Halo"))));
+        assert_eq!(history.album_keys.len(), 1);
+    }
+
+    #[test]
+    fn nameless_rows_and_missing_albums_add_nothing_extra() {
+        let mut history = ExtHistory::default();
+        history.add_own_listen("  ", "x", Some("y"));
+        assert!(history.artist_names.is_empty());
+        history.add_own_listen("A", "x", None);
+        assert!(history.album_keys.is_empty());
+    }
 }

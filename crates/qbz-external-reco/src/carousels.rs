@@ -186,7 +186,7 @@ async fn similar_artist_row(
     let Some(lf) = &inputs.lastfm else {
         return Vec::new();
     };
-    let seeds: Vec<String> = lf
+    let mut seeds: Vec<String> = lf
         .client
         .get_top_artists(&lf.username, period, 12)
         .await
@@ -195,6 +195,11 @@ async fn similar_artist_row(
         .take(ARTIST_SEEDS)
         .map(|a| a.name)
         .collect();
+    // A new or empty Last.fm account has no top artists yet: seed from what
+    // the user plays in QBZ instead of showing nothing.
+    if seeds.is_empty() {
+        seeds = inputs.local.top_artist_names.iter().take(ARTIST_SEEDS).cloned().collect();
+    }
     let seeds_norm: HashSet<String> = seeds.iter().map(|s| normalize(s)).collect();
 
     let sim_results: Vec<(String, Vec<qbz_integrations::lastfm::LastFmSimilarArtist>)> =
