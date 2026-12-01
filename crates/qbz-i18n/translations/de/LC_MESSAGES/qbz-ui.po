@@ -7830,8 +7830,8 @@ msgstr "Kürzlich Gehörtes auslassen"
 msgid "Leave out tracks you played within this time."
 msgstr "Titel auslassen, die du in diesem Zeitraum gehört hast."
 
-msgid "These settings apply to DailyQ."
-msgstr "Diese Einstellungen gelten für DailyQ."
+msgid "These settings apply to DailyQ and WeeklyQ."
+msgstr "Diese Einstellungen gelten für DailyQ und WeeklyQ."
 
 msgid "Medium"
 msgstr "Mittel"

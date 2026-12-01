@@ -7811,8 +7811,8 @@ msgstr "最近再生した曲を除外"
 msgid "Leave out tracks you played within this time."
 msgstr "この期間内に再生した曲を除外します。"
 
-msgid "These settings apply to DailyQ."
-msgstr "これらの設定はDailyQに適用されます。"
+msgid "These settings apply to DailyQ and WeeklyQ."
+msgstr "これらの設定はDailyQとWeeklyQに適用されます。"
 
 msgid "Medium"
 msgstr "中"

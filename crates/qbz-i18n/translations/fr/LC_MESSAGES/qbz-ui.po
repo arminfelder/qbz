@@ -7828,8 +7828,8 @@ msgstr "Ignorer les écoutes récentes"
 msgid "Leave out tracks you played within this time."
 msgstr "Exclure les titres écoutés pendant cette période."
 
-msgid "These settings apply to DailyQ."
-msgstr "Ces réglages s'appliquent à DailyQ."
+msgid "These settings apply to DailyQ and WeeklyQ."
+msgstr "Ces réglages s'appliquent à DailyQ et WeeklyQ."
 
 msgid "Medium"
 msgstr "Moyenne"

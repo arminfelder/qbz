@@ -7818,8 +7818,8 @@ msgstr "Recent afgespeeld overslaan"
 msgid "Leave out tracks you played within this time."
 msgstr "Laat nummers weg die je binnen deze periode hebt afgespeeld."
 
-msgid "These settings apply to DailyQ."
-msgstr "Deze instellingen gelden voor DailyQ."
+msgid "These settings apply to DailyQ and WeeklyQ."
+msgstr "Deze instellingen gelden voor DailyQ en WeeklyQ."
 
 msgid "Medium"
 msgstr "Gemiddeld"

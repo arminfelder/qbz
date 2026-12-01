@@ -7849,8 +7849,8 @@ msgstr "Пропускать недавно прослушанное"
 msgid "Leave out tracks you played within this time."
 msgstr "Исключать треки, прослушанные за это время."
 
-msgid "These settings apply to DailyQ."
-msgstr "Эти настройки применяются к DailyQ."
+msgid "These settings apply to DailyQ and WeeklyQ."
+msgstr "Эти настройки применяются к DailyQ и WeeklyQ."
 
 msgid "Medium"
 msgstr "Среднее"
