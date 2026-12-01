@@ -261,6 +261,7 @@ mod myqbz_qt;
 mod artist_blacklist;
 mod blacklist_qt;
 mod reco_dismiss_qt;
+mod audio_analysis_qt;
 mod reco_prefs_qt;
 // Artist page per-section release sort, persisted by release_type. Co-owns
 // `<data-dir>/qbz/artist_ui.json` with the Slint's crates/qbz/src/artist_prefs.rs
@@ -4240,6 +4241,7 @@ fn main() {
         // The catalog worker commits at most its current bounded batch, whose
         // checkpoint is part of that same transaction. A later launch resumes.
         local_catalog_qt::cancel();
+        audio_analysis_qt::stop();
         // A Plex page and its checkpoint are one transaction. Cancellation
         // prevents section prune and the next launch resumes at that page.
         local_plex::cancel_sync();

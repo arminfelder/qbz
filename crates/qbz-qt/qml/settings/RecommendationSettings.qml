@@ -127,6 +127,23 @@ Column {
         }
     }
     SettingsSpacer { }
+    SettingsDivider { }
+    SettingsSpacer { }
+
+    // ========================== AUDIO ANALYSIS ==========================
+    GroupHeader { kioskHost: root.kioskHost; text: QbzSession.tr("AUDIO ANALYSIS", QbzSession.trRev) }
+
+    SettingRow { kioskHost: root.kioskHost;
+        label: QbzSession.tr("Analyse my music", QbzSession.trRev)
+        description: QbzSession.tr("Measure tempo, loudness and key of your local tracks and of Qobuz tracks already in the playback cache, slowly in the background. Paused while hi-res audio plays. Results stay on this device. %1 tracks analysed.", QbzSession.trRev)
+            .arg(root.reco.analysedTracks || 0)
+        QbzToggle { kioskHost: root.kioskHost;
+            checked: root.reco.analyseAudio === true
+            onToggled: function (v) { QbzBridge.settingsBool("reco-analyse-audio", v) }
+        }
+    }
+
+    SettingsSpacer { }
     Text {
         width: parent.width
         wrapMode: Text.WordWrap

@@ -1,3 +1,4 @@
+pub mod audio_analysis;
 pub mod device_cap;
 pub mod diagnostics;
 pub mod memory_watchdog;

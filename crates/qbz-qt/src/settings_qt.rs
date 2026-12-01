@@ -1855,6 +1855,8 @@ pub struct RecoSettingsDoc {
     pub repeat_window_index: i32,
     pub use_qobuz_suggestions: bool,
     pub use_listening_sessions: bool,
+    pub analyse_audio: bool,
+    pub analysed_tracks: u64,
 }
 
 fn reco_settings_doc() -> RecoSettingsDoc {
@@ -1875,6 +1877,8 @@ fn reco_settings_doc() -> RecoSettingsDoc {
         ),
         use_qobuz_suggestions: prefs.use_qobuz_suggestions,
         use_listening_sessions: prefs.use_listening_sessions,
+        analyse_audio: prefs.analyse_audio,
+        analysed_tracks: crate::audio_analysis_qt::analysed_count(),
     }
 }
 
@@ -3969,6 +3973,10 @@ pub async fn settings_bool(runtime: &Arc<AppRuntime<LoggingAdapter>>, key: &str,
         .map(|_| Apply::None),
         "reco-use-listening-sessions" => crate::reco_prefs_qt::update(|p| {
             p.use_listening_sessions = value;
+        })
+        .map(|_| Apply::None),
+        "reco-analyse-audio" => crate::reco_prefs_qt::update(|p| {
+            p.analyse_audio = value;
         })
         .map(|_| Apply::None),
         "musicbrainz" => {

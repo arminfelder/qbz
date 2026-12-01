@@ -3517,3 +3517,12 @@ msgstr "Last 7 days"
 
 msgid "Last 30 days"
 msgstr "Last 30 days"
+
+msgid "AUDIO ANALYSIS"
+msgstr "AUDIO ANALYSIS"
+
+msgid "Analyse my music"
+msgstr "Analyse my music"
+
+msgid "Measure tempo, loudness and key of your local tracks and of Qobuz tracks already in the playback cache, slowly in the background. Paused while hi-res audio plays. Results stay on this device. %1 tracks analysed."
+msgstr "Measure tempo, loudness and key of your local tracks and of Qobuz tracks already in the playback cache, slowly in the background. Paused while hi-res audio plays. Results stay on this device. %1 tracks analysed."
